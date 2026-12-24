@@ -81,6 +81,65 @@ pub fn columns(row: Rect, n: u16) -> Vec<Rect> {
         .collect()
 }
 
+/// The left and the right half of `area`, where `area` is wider than high.
+pub fn halves(area: Rect) -> Option<(Rect, Rect)> {
+    let half = area.width / 2;
+    let right = area.x + half as i16;
+    (area.width > area.height).then(|| {
+        (
+            Rect::new(area.x, area.y, half, area.height),
+            Rect::new(right, area.y, area.width - half, area.height),
+        )
+    })
+}
+
+/// The places on a screen with a number pad ([`number_pad`]).
+pub struct NumberPad {
+    /// The room for what is typed.
+    pub rest: Rect,
+    /// The button's place, under `rest`.
+    pub bottom: Rect,
+    /// Four rows of three keys.
+    pub keys: Vec<Vec<Rect>>,
+}
+
+/// Places a number pad and a button in `area`: the pad between the rest and
+/// the button, or in landscape, beside both.
+pub fn number_pad(area: Rect) -> NumberPad {
+    let (rest, bottom, pad, gap) = match halves(area) {
+        Some((left, right)) => {
+            let (rest, bottom) = split_bottom(left);
+            let pad = Rect::new(
+                right.x,
+                right.y + GAP as i16,
+                right.width.saturating_sub(GAP),
+                right.height.saturating_sub(2 * GAP),
+            );
+            (rest, bottom, pad, GAP / 2)
+        }
+        None => {
+            let (mut rest, bottom) = split_bottom(area);
+            let height = 4 * (self::height() + GAP) + 3 * GAP;
+            rest.height = rest.height.saturating_sub(height + GAP);
+            let pad = Rect::new(
+                area.x + GAP as i16,
+                rest.y + rest.height as i16,
+                area.width.saturating_sub(2 * GAP),
+                height,
+            );
+            (rest, bottom, pad, GAP)
+        }
+    };
+    let key_h = pad.height.saturating_sub(3 * gap) / 4;
+    let keys = (0..4)
+        .map(|r| {
+            let y = pad.y + (r * (key_h + gap)) as i16;
+            columns(Rect::new(pad.x, y, pad.width, key_h), 3)
+        })
+        .collect();
+    NumberPad { rest, bottom, keys }
+}
+
 // ------------------------------------------------------------- buttons
 
 /// A button: a rounded shape with a label, or one of the phone's icons,

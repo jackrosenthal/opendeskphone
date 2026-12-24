@@ -485,11 +485,22 @@ impl BoxPusher {
             let top = (m.height.saturating_sub(3 * m.line_height) / 2) as i16;
             let line =
                 |n: u16| Rect::new(x, top + (n * m.line_height) as i16, width, m.line_height);
-            text(line(0), Font::Bold, Align::Left, &format!("Level {number}"));
+            // Touch: the level is in the title.
+            let (moves, pushes) = if m.keys {
+                text(line(0), Font::Bold, Align::Left, &format!("Level {number}"));
+                (line(1), line(2))
+            } else {
+                ui::claim_touch(ROOT, true);
+                let mut place = line(2);
+                place.height *= 2;
+                let hint = text(place, Font::Normal, Align::Left, "Swipe to move");
+                ui::set_wrap(hint, true);
+                (line(0), line(1))
+            };
             Board {
                 pieces,
-                moves: text(line(1), Font::Normal, Align::Left, ""),
-                pushes: text(line(2), Font::Normal, Align::Left, ""),
+                moves: text(moves, Font::Normal, Align::Left, ""),
+                pushes: text(pushes, Font::Normal, Align::Left, ""),
             }
         };
         set_keys(&[

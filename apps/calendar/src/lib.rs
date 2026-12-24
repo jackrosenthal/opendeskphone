@@ -214,16 +214,23 @@ impl Calendar {
         let (head_h, row_h) = if m.keys {
             (below / 7, below / 7)
         } else {
-            let head_h = m.line_height * 3 / 2;
+            // Lower where six weeks' rows would be lower than their text.
+            let head_h = (below.saturating_sub(m.line_height * 6))
+                .clamp(m.line_height * 3 / 4, m.line_height * 3 / 2);
             (head_h, weeks_height(below - head_h, 6, col_w))
         };
         // The mark on today is as wide as two digits need, not the
-        // column.  Touch: a square in the middle of the day's place.
+        // column.  Touch: a square in the middle of the day's place, or
+        // the whole place where the square is too small for the text.
         let (cell_w, cell_h) = if m.keys {
             (col_w.min(row_h * 2), row_h)
         } else {
             let side = col_w.min(row_h) * 5 / 6;
-            (side, side)
+            if side < m.line_height {
+                (col_w, row_h)
+            } else {
+                (side, side)
+            }
         };
         let (inset_x, inset_y) = ((col_w - cell_w) / 2, (row_h - cell_h) / 2);
         for (i, name) in WEEKDAYS.iter().enumerate() {
@@ -282,7 +289,8 @@ impl Calendar {
             return ui::set_visible(disc, false);
         };
         ui::set_bounds(disc, at);
-        let d = at.width.min(at.height) * 4 / 5;
+        let side = at.width.min(at.height);
+        let d = (side * 4 / 5).max(ui::get_metrics().line_height).min(side);
         let ops = [
             controls::disc(
                 ((at.width - d) / 2) as i16,

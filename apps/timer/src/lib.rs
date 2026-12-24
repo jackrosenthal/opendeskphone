@@ -359,13 +359,13 @@ impl Timer {
         }
     }
 
-    /// The time at `y`, across the window, at most `most` high: returns
-    /// its height, which is as high as the digits need.
-    fn place_face(&mut self, y: i16, most: u16) -> u16 {
+    /// The time at the top of `room`, across `room`: returns its height,
+    /// which is as high as the digits need.
+    fn place_face(&mut self, room: Rect) -> u16 {
         let widest = self.mode.widest();
-        let height = Digits::height(widest, most);
-        let width = ui::get_metrics().width;
-        self.face = Some(Digits::new(Rect::new(0, y, width, height), widest));
+        let height = Digits::height(widest, room.width, room.height);
+        let place = Rect::new(room.x, room.y, room.width, height);
+        self.face = Some(Digits::new(place, widest));
         height
     }
 
@@ -376,16 +376,15 @@ impl Timer {
         }
     }
 
-    /// The time, and the line under it, in the middle of the room from
-    /// `top` to `bottom`.
-    fn centered(&mut self, top: i16, bottom: i16) {
-        let m = ui::get_metrics();
-        let room = (bottom - top).max(0) as u16;
-        let height = Digits::height(self.mode.widest(), room.saturating_sub(m.line_height));
-        let y = top + room.saturating_sub(height + m.line_height) as i16 / 2;
-        self.place_face(y, height);
+    /// The time, and the line under it, in the middle of `room`.
+    fn centered(&mut self, room: Rect) {
+        let line = ui::get_metrics().line_height;
+        let most = room.height.saturating_sub(line);
+        let height = Digits::height(self.mode.widest(), room.width, most);
+        let y = room.y + room.height.saturating_sub(height + line) as i16 / 2;
+        self.place_face(Rect::new(room.x, y, room.width, height));
         self.note = text(
-            Rect::new(0, y + height as i16, m.width, m.line_height),
+            Rect::new(room.x, y + height as i16, room.width, line),
             Font::Normal,
         );
     }
@@ -393,9 +392,9 @@ impl Timer {
     fn draw_keys(&mut self, area: Rect) {
         let bottom = area.y + area.height as i16;
         match self.mode {
-            Mode::Timer => self.centered(area.y, bottom),
+            Mode::Timer => self.centered(area),
             Mode::Stopwatch => {
-                let height = self.place_face(area.y, area.height * 2 / 5);
+                let height = self.place_face(Rect::new(0, area.y, area.width, area.height * 2 / 5));
                 let list_y = area.y + height as i16;
                 let list = Rect::new(0, list_y, area.width, (bottom - list_y).max(0) as u16);
                 self.laps = ui::create(WidgetKind::TextList, ROOT, list);
@@ -412,12 +411,20 @@ impl Timer {
 
     fn draw_touch(&mut self, area: Rect) {
         let h = ui::get_metrics().row_height;
-        let (rest, bottom) = controls::split_bottom(area);
-        let floor = rest.y + rest.height as i16;
+        // On a landscape screen, the number pad and the laps are beside the
+        // time, not under it.
+        let halves = controls::halves(area);
         let up = self.mode == Mode::Timer && matches!(self.countdown, Countdown::Up(_));
+        let part = match halves {
+            Some((left, _)) if self.mode == Mode::Stopwatch => left,
+            _ => area,
+        };
+        let (rest, bottom) = controls::split_bottom(part);
+        let floor = rest.y + rest.height as i16;
         let mut top = rest.y;
         if !up {
-            let row = Rect::new(GAP as i16, rest.y + GAP as i16, rest.width - 2 * GAP, h);
+            let width = halves.map_or(area, |(left, _)| left).width;
+            let row = Rect::new(GAP as i16, rest.y + GAP as i16, width - 2 * GAP, h);
             let modes = [("Timer", Mode::Timer), ("Stopwatch", Mode::Stopwatch)];
             for (place, (label, mode)) in controls::columns(row, 2).into_iter().zip(modes) {
                 let on = mode == self.mode;
@@ -426,15 +433,13 @@ impl Timer {
             }
             top = row.y + (h + GAP) as i16;
         }
+        let room = |bottom: i16| Rect::new(rest.x, top, rest.width, (bottom - top).max(0) as u16);
         let pair = controls::columns(bottom, 2);
         match (self.mode, self.countdown) {
             (Mode::Timer, Countdown::Set) => {
-                let key_h = h + GAP;
-                let pad_top = floor - (4 * key_h + 4 * GAP) as i16;
-                for (r, keys) in PAD.iter().enumerate() {
-                    let y = pad_top + (r as u16 * (key_h + GAP)) as i16;
-                    let row = Rect::new(GAP as i16, y, area.width - 2 * GAP, key_h);
-                    for (place, key) in controls::columns(row, 3).into_iter().zip(keys) {
+                let pad = controls::number_pad(area);
+                for (places, keys) in pad.keys.into_iter().zip(&PAD) {
+                    for (place, key) in places.into_iter().zip(keys) {
                         let b = match key {
                             Some(Act::Digit(d)) => {
                                 Button::new(ROOT, place, &d.to_string(), Look::Secondary)
@@ -448,17 +453,23 @@ impl Timer {
                         self.buttons.push((b, key.unwrap()));
                     }
                 }
-                self.centered(top, pad_top);
+                let floor = pad.rest.y + pad.rest.height as i16;
+                self.centered(Rect::new(
+                    0,
+                    top,
+                    pad.rest.width,
+                    (floor - top).max(0) as u16,
+                ));
                 let set = self.typed.secs() > 0;
-                self.button(bottom, "Start", Look::Primary, Act::Start)
+                self.button(pad.bottom, "Start", Look::Primary, Act::Start)
                     .set_enabled(set);
             }
             (Mode::Timer, Countdown::Up(_)) => {
-                self.centered(top, floor);
+                self.centered(room(floor));
                 self.button(bottom, "Dismiss", Look::Primary, Act::Dismiss);
             }
             (Mode::Timer, running) => {
-                self.centered(top, floor);
+                self.centered(room(floor));
                 self.button(pair[0], "Cancel", Look::Secondary, Act::Cancel);
                 match running {
                     Countdown::Paused { .. } => {
@@ -468,9 +479,15 @@ impl Timer {
                 };
             }
             (Mode::Stopwatch, _) => {
-                let height = self.place_face(top, ((floor - top).max(0) / 3) as u16);
-                let list_y = top + height as i16;
-                let list = Rect::new(0, list_y, area.width, (floor - list_y).max(0) as u16);
+                let list = if let Some((_, beside)) = halves {
+                    self.centered(room(floor));
+                    beside
+                } else {
+                    let most = room(floor).height / 3;
+                    let height = self.place_face(Rect::new(0, top, area.width, most));
+                    let y = top + height as i16;
+                    Rect::new(0, y, area.width, (floor - y).max(0) as u16)
+                };
                 self.laps = ui::create(WidgetKind::TextList, ROOT, list);
                 let sw = &self.stopwatch;
                 let (running, at_rest) = (sw.running(), sw.at_rest());

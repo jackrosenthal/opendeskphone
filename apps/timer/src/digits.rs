@@ -53,10 +53,9 @@ impl Digits {
         }
     }
 
-    /// The height of the digits of `widest`, across the window and at most
+    /// The height of the digits of `widest`, across `width` and at most
     /// `most` high.
-    pub fn height(widest: &str, most: u16) -> u16 {
-        let width = ui::get_metrics().width;
+    pub fn height(widest: &str, width: u16, most: u16) -> u16 {
         Self::face().fit(widest, width - width / 10, most)
     }
 
@@ -86,7 +85,7 @@ impl Digits {
     /// Shows `text`, with its characters in `lit` highlighted.
     pub fn show(&mut self, text: &str, lit: Range<usize>) {
         let p = self.place;
-        let height = Self::height(self.widest, p.height).min(Self::face().fit(
+        let height = Self::height(self.widest, p.width, p.height).min(Self::face().fit(
             text,
             p.width - p.width / 10,
             p.height,

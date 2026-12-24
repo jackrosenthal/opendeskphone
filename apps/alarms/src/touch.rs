@@ -155,8 +155,11 @@ impl Alarms {
         );
         self.widget = list;
 
-        // The days: a line that says which, and a button for each.
-        let mut y = area.y + (2 * h + GAP) as i16;
+        // The days: a line that says which, and a button for each.  In
+        // landscape, close together, with the buttons side by side.
+        let wide = controls::halves(area).is_some();
+        let (above, under) = if wide { (0, 0) } else { (GAP, GAP / 2) };
+        let mut y = area.y + (2 * h + above) as i16;
         let line = m.line_height;
         let half = area.width / 2;
         let label = ui::create(
@@ -173,8 +176,14 @@ impl Alarms {
         ui::set_align(shown, Align::Right);
         ui::set_text(shown, &days_label(d.days));
         self.touch.shown = Some(shown);
-        y += (line + GAP / 2) as i16;
-        let row = Rect::new(GAP as i16, y, area.width - 2 * GAP, h);
+        y += (line + under) as i16;
+        let room = (bottom.y - y).max(0) as u16;
+        let days_h = if wide {
+            h.min(room.saturating_sub(GAP / 4))
+        } else {
+            h
+        };
+        let row = Rect::new(GAP as i16, y, area.width - 2 * GAP, days_h);
         for (i, place) in controls::columns(row, 7).into_iter().enumerate() {
             let mut b = Button::new(ROOT, place, DAY_LETTERS[i], Look::Secondary);
             b.set_on(d.days & (1 << i) != 0);
@@ -182,27 +191,32 @@ impl Alarms {
         }
         y += (h + 2 * GAP) as i16;
 
-        let wide = |y: i16| Rect::new(GAP as i16, y, area.width - 2 * GAP, h);
-        if d.id != 0 && alarms::snoozed().is_some_and(|(id, _)| id == d.id) {
-            self.touch.buttons.push((
-                Button::new(ROOT, wide(y), "Dismiss snooze", Look::Secondary),
-                Act::Dismiss,
-            ));
-            y += (h + GAP) as i16;
+        let snoozed = d.id != 0 && alarms::snoozed().is_some_and(|(id, _)| id == d.id);
+        let at = |y: i16| Rect::new(GAP as i16, y, area.width - 2 * GAP, h);
+        let (delete, dismiss, save) = if wide {
+            let n = 1 + (d.id != 0) as u16 + snoozed as u16;
+            let places = controls::columns(bottom, n);
+            (
+                places[0],
+                places[places.len() / 2],
+                places[places.len() - 1],
+            )
+        } else {
+            // "Delete alarm" is well apart from "Save".
+            let delete = y + (GAP + snoozed as u16 * (h + GAP)) as i16;
+            (at(delete), at(y), bottom)
+        };
+        if snoozed {
+            let b = Button::new(ROOT, dismiss, "Dismiss snooze", Look::Secondary);
+            self.touch.buttons.push((b, Act::Dismiss));
         }
-        // Well apart from "Save".
         if d.id != 0 {
-            let delete = Button::new(
-                ROOT,
-                wide(y + GAP as i16),
-                "Delete alarm",
-                Look::Destructive,
-            );
-            self.touch.buttons.push((delete, Act::Delete));
+            let b = Button::new(ROOT, delete, "Delete alarm", Look::Destructive);
+            self.touch.buttons.push((b, Act::Delete));
         }
         self.touch
             .buttons
-            .push((Button::new(ROOT, bottom, "Save", Look::Primary), Act::Save));
+            .push((Button::new(ROOT, save, "Save", Look::Primary), Act::Save));
     }
 
     /// The day `i` (0 is Sunday) was touched on the alarm's screen.
@@ -224,24 +238,15 @@ impl Alarms {
         self.touch = Controls::default();
         let m = ui::get_metrics();
         let area = screen("Time");
-        let (rest, bottom) = controls::split_bottom(area);
+        let pad = controls::number_pad(area);
+        let rest = pad.rest;
         self.touch.buttons.push((
-            Button::new(ROOT, bottom, "Set time", Look::Primary),
+            Button::new(ROOT, pad.bottom, "Set time", Look::Primary),
             Act::SetTime,
         ));
 
-        // The pad: four rows of three keys, over the button.
-        let key_h = m.row_height + GAP;
-        let pad_h = 4 * key_h + 3 * GAP;
-        let top = rest.y + rest.height.saturating_sub(pad_h + GAP) as i16;
-        for (r, keys) in PAD.iter().enumerate() {
-            let row = Rect::new(
-                GAP as i16,
-                top + (r as u16 * (key_h + GAP)) as i16,
-                area.width - 2 * GAP,
-                key_h,
-            );
-            for (place, key) in controls::columns(row, 3).into_iter().zip(keys) {
+        for (places, keys) in pad.keys.into_iter().zip(&PAD) {
+            for (place, key) in places.into_iter().zip(keys) {
                 let b = match key {
                     Some(Act::Digit(d)) => {
                         Button::new(ROOT, place, &d.to_string(), Look::Secondary)
@@ -256,7 +261,7 @@ impl Alarms {
             }
         }
 
-        // Over the pad, in the middle of the space there: the time typed,
+        // In the middle of the space the pad leaves: the time typed,
         // and AM and PM.
         let text_h = 2 * m.line_height;
         let block = if self.meridiem {
@@ -264,15 +269,15 @@ impl Alarms {
         } else {
             text_h
         };
-        let y = rest.y + ((top - rest.y) as u16).saturating_sub(block) as i16 / 2;
-        let shown = ui::create(WidgetKind::Text, ROOT, Rect::new(0, y, area.width, text_h));
+        let y = rest.y + rest.height.saturating_sub(block) as i16 / 2;
+        let shown = ui::create(WidgetKind::Text, ROOT, Rect::new(0, y, rest.width, text_h));
         ui::set_font(shown, Font::Large);
         ui::set_align(shown, Align::Center);
         self.touch.shown = Some(shown);
         if self.meridiem {
-            let w = 2 * (area.width / 5) + GAP;
+            let w = 2 * (rest.width / 5) + GAP;
             let row = Rect::new(
-                ((area.width - w) / 2) as i16,
+                ((rest.width - w) / 2) as i16,
                 y + (text_h + GAP) as i16,
                 w,
                 m.row_height,

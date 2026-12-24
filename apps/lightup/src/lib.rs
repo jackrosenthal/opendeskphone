@@ -905,12 +905,23 @@ impl LightUp {
         let m = ui::get_metrics();
         let cells = self.side.max(1) as u16;
         let top = m.title_height;
-        // Under the board: half a line of space, and two lines.
-        let under = 2 * m.line_height + m.line_height / 2;
+        // Under the board: half a line of space, and two lines.  In
+        // landscape, the lines are beside the board.
+        let wide = m.width > m.height;
+        let under = if wide {
+            0
+        } else {
+            2 * m.line_height + m.line_height / 2
+        };
         let room = m.width.min(m.height.saturating_sub(top + under));
         let pitch = (room.saturating_sub(1) / cells).max(4);
         let side = pitch * cells + 1;
-        let (board_x, board_y) = ((m.width.saturating_sub(side) / 2) as i16, top as i16);
+        let gap = m.line_height / 2;
+        let (board_x, board_y) = if wide {
+            (gap as i16, top as i16)
+        } else {
+            ((m.width.saturating_sub(side) / 2) as i16, top as i16)
+        };
         let painter = Painter::new(self.side, pitch, palette());
         let rows = (0..game.grid().height())
             .map(|row| {
@@ -925,7 +936,6 @@ impl LightUp {
 
         let shown = clock(self.elapsed);
         // (Clear of the title bar's home button, at the right.)
-        let gap = m.line_height / 2;
         let time = Rect::new(
             m.back_width as i16,
             0,
@@ -933,22 +943,17 @@ impl LightUp {
             m.title_height,
         );
         let clock = text(time, Font::Bold, Align::Right, &shown);
-        let y = board_y + (side + gap) as i16;
-        let line = |n: u16| {
-            Rect::new(
-                gap as i16,
-                y + (n * m.line_height) as i16,
-                m.width.saturating_sub(2 * gap),
-                m.line_height,
-            )
+        let (x, y, lines) = if wide {
+            let lines = 4;
+            let y = board_y + (side.saturating_sub(lines * m.line_height) / 2) as i16;
+            (board_x + (side + gap) as i16, y, lines)
+        } else {
+            (gap as i16, board_y + (side + gap) as i16, 2)
         };
+        let width = m.width.saturating_sub(x as u16 + gap);
+        let line = |n: u16| Rect::new(x, y + (n * m.line_height) as i16, width, m.line_height);
         let hint = text(
-            Rect::new(
-                gap as i16,
-                y,
-                m.width.saturating_sub(2 * gap),
-                2 * m.line_height,
-            ),
+            Rect::new(x, y, width, lines * m.line_height),
             Font::Normal,
             Align::Center,
             TOUCH_HINT,
