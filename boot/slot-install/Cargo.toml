@@ -1,0 +1,25 @@
+[package]
+name = "odp-boot-slot-install"
+description = "Open Desk Phone: the check of an OTA package in memory, and its installation into a slot, for the loaders' recovery (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+crc = "3.4"
+femtopb = { version = "0.9", default-features = false }
+odp-boot-recovery = { path = "../recovery" }
+odp-boot-slots = { path = "../slots" }
+odp-boot-ubi = { path = "../ubi" }
+rawzip = { version = "0.5", default-features = false, features = ["alloc"] }
+ruzstd = { version = "0.9", default-features = false }
+semver = { version = "1.0", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+
+[build-dependencies]
+femtopb-build = "0.9"
+
+[dev-dependencies]
+opendeskphone-ota = { path = "../../crates/opendeskphone-ota", features = ["write"] }

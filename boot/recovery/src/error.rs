@@ -49,6 +49,8 @@ pub enum Error {
     },
     /// What was written does not load.
     Verify,
+    /// The message of an error that only some loaders have.
+    Other(String),
 }
 
 impl Error {
@@ -131,6 +133,7 @@ impl fmt::Display for Error {
                 )
             }
             Error::Verify => f.write_str("Flash verification failed"),
+            Error::Other(message) => f.write_str(message),
         }
     }
 }

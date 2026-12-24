@@ -12,6 +12,7 @@ exclude = [
     "dwmac",
     "edge-b-boot",
     "recovery",
+    "slot-install",
     "slots",
     "tftp",
     "ubi",

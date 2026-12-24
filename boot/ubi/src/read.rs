@@ -79,6 +79,31 @@ pub enum Kind {
     Static,
 }
 
+/// A volume, as the volume table has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VolumeInfo {
+    pub id: u32,
+    pub name: Vec<u8>,
+    pub blocks: u32,
+    pub kind: Kind,
+}
+
+/// The volumes of the device in `blocks`, in the order of their IDs.
+pub fn volumes(flash: &mut impl Flash, blocks: Range<u32>) -> Result<Vec<VolumeInfo>, Error> {
+    let mut found = scan(flash, blocks)?;
+    let layout = Volume::choose(flash, &mut found, LAYOUT_VOLUME)?;
+    let mut table = vec![0; RECORD * RECORDS];
+    layout.table(flash, &mut table)?;
+    Ok(records(&table)
+        .map(|(record, name)| VolumeInfo {
+            id: record.id,
+            name: name.into(),
+            blocks: record.blocks,
+            kind: record.kind,
+        })
+        .collect())
+}
+
 /// The records in use, with their names.
 fn records(table: &[u8]) -> impl Iterator<Item = (Record, &[u8])> {
     table.chunks(RECORD).zip(0..).filter_map(|(r, id)| {

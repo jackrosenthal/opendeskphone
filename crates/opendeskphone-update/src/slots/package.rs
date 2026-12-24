@@ -190,13 +190,7 @@ pub(crate) fn target(running: &Running, env: &Env) -> Result<Slot> {
             policy::confirmed(env).other().name()
         ))),
         Some(s) => Ok(s.other()),
-        None => {
-            let c = policy::confirmed(env);
-            Ok(match policy::version(env, c) {
-                Some(_) => c.other(),
-                None => Slot::A,
-            })
-        }
+        None => Ok(policy::spare(env)),
     }
 }
 

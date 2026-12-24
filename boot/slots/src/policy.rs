@@ -222,6 +222,16 @@ pub fn confirmed(env: &Env) -> Slot {
     }
 }
 
+/// The slot that an install from outside both slots writes: the slot other
+/// than the confirmed one, or A when the confirmed slot is invalid.
+pub fn spare(env: &Env) -> Slot {
+    let confirmed = confirmed(env);
+    match version(env, confirmed) {
+        Some(_) => confirmed.other(),
+        None => Slot::A,
+    }
+}
+
 /// Whether `odp_slot` is on trial.
 pub fn on_trial(env: &Env) -> bool {
     env.get(UPGRADE) == Some(b"1")

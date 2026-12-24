@@ -6,6 +6,7 @@
 #![cfg_attr(not(any(feature = "std", test)), no_std)]
 
 pub mod cmdline;
+pub mod download;
 pub mod env;
 pub mod image;
 pub mod nand;

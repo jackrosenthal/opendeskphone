@@ -73,6 +73,7 @@ members = [
     "boot/dwmac",
     "boot/edge-b-boot",
     "boot/recovery",
+    "boot/slot-install",
     "boot/slots",
     "boot/tftp",
     "boot/ubi",

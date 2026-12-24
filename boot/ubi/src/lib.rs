@@ -14,5 +14,7 @@ mod tests;
 mod write;
 
 pub use chip::{BLOCK_PAGES, Flash, NoAnswer, PAGE, Program};
-pub use read::{CRC, Error, Kind, LAYOUT_VOLUME, LEB, Volume, be32, counter, lists};
+pub use read::{
+    CRC, Error, Kind, LAYOUT_VOLUME, LEB, Volume, VolumeInfo, be32, counter, lists, volumes,
+};
 pub use write::{Error as WriteError, Image, NewVolume, PEB, format, headers, replace, table};
