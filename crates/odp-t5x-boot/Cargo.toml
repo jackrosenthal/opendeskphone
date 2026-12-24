@@ -1,0 +1,24 @@
+[package]
+name = "odp-t5x-boot"
+description = "Open Desk Phone: the Yealink T5 series' banks, U-Boot environment, kernel image, and boards, shared by the early stage, the updater, the install tool, and the image tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = ["std"]
+# Everything but `block`, which the entry stub uses.
+std = ["dep:odp-boot0"]
+# `flash`, which reads and writes the environment in the phone's flash.
+flash = ["std", "dep:opendeskphone-hal"]
+
+[dependencies]
+aes = "0.9"
+crc = "3.4"
+odp-boot0 = { path = "../../boot/boot0", optional = true }
+opendeskphone-hal = { path = "../opendeskphone-hal", optional = true }
+
+[dev-dependencies]
+opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }
