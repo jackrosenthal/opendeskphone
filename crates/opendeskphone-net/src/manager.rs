@@ -1595,7 +1595,9 @@ impl Runner {
     /// The steady state: react to the kernel, the DHCP clients, LLDP, the
     /// clock, and commands, until told to stop or reconfigure.
     async fn serve(&mut self, s: &mut Session) -> Next {
-        let (sntp_tx, mut sntp_rx) = mpsc::channel::<bool>(1);
+        let (sntp_tx, mut sntp_rx) = mpsc::channel::<Result<(), String>>(1);
+        // So that the log gets a lasting failure once, not at each retry.
+        let mut sntp_failure = None;
         // Link events queued during bring-up are history; start from what
         // the kernel says now.
         while let Ok(Ok(_)) = tokio::time::timeout(Duration::ZERO, self.monitor.next()).await {}
@@ -1776,22 +1778,24 @@ impl Runner {
                     let set_clock = self.cfg.ntp.set_clock;
                     let tx = sntp_tx.clone();
                     tokio::spawn(async move {
-                        let ok = match sntp::sync_once(&resolver, &h, set_clock).await {
+                        let result = match sntp::sync_once(&resolver, &h, set_clock).await {
                             Ok(sample) => {
                                 log::info!("net: time from {h}: offset {} ms", sample.offset_ns / 1_000_000);
-                                true
+                                Ok(())
                             }
-                            Err(e) => {
-                                log::info!("net: time server {h}: {e}");
-                                false
-                            }
+                            Err(e) => Err(format!("time server {h}: {e}")),
                         };
-                        let _ = tx.send(ok).await;
+                        let _ = tx.send(result).await;
                     });
                 }
                 r = sntp_rx.recv() => {
                     s.sntp_running = false;
-                    let ok = r.unwrap_or(false);
+                    let failure = r.and_then(Result::err);
+                    let ok = failure.is_none();
+                    if let Some(e) = &failure && sntp_failure != failure {
+                        log::info!("net: {e}");
+                    }
+                    sntp_failure = failure;
                     let resync = if self.cfg.ntp.resync.is_zero() { sntp::DEFAULT_RESYNC } else { self.cfg.ntp.resync };
                     s.sntp_due = Some(Instant::now() + if ok { resync } else { sntp::RETRY_INTERVAL });
                     if ok {
