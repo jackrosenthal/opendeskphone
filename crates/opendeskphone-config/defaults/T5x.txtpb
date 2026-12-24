@@ -6,3 +6,16 @@ indicators {
   items { line_state: "ringing" color: LAMP_COLOR_RED pattern: LAMP_PATTERN_FAST }
   items { line_state: "active" removed: true }
 }
+
+codecs {
+  items { name: "PCMU" enabled: true packetization_ms: 20 }
+  items { name: "PCMA" enabled: true packetization_ms: 20 }
+  items { name: "G722" enabled: true packetization_ms: 20 }
+  items { name: "G7221" enabled: false packetization_ms: 20 }
+  items { name: "G726-32" enabled: true packetization_ms: 20 }
+  items { name: "opus" enabled: true packetization_ms: 20 }
+  items { name: "G729" enabled: true packetization_ms: 20 }
+  items { name: "iLBC" enabled: false packetization_ms: 30 }
+  items { name: "L16" enabled: false packetization_ms: 20 }
+  items { name: "L16-256" enabled: false packetization_ms: 20 }
+}

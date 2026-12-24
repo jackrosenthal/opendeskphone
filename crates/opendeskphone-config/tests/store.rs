@@ -170,6 +170,18 @@ fn g729_needs_the_factory_authorization() {
     assert!(has_g729(&c) && c.sip().g729_authorized);
 }
 
+/// A model's `codecs` replaces the base list as a whole.
+#[test]
+fn every_model_offers_the_common_codecs() {
+    for model in Model::ALL.into_iter().filter(|m| m.is_phone()) {
+        let (_d, s) = store(model);
+        let codecs = s.config().enabled_codecs();
+        for id in ["PCMU", "PCMA", "G722"] {
+            assert!(codecs.iter().any(|c| c.id == id), "{model:?}: {id}");
+        }
+    }
+}
+
 #[test]
 fn local_accounts_replace_the_provisioned_lines() {
     let (_d, mut s) = store(Model::D60);

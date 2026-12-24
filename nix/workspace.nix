@@ -56,6 +56,9 @@ let
       (root + "/assets")
       # Line coefficients, read by opendeskphone-vinetic's tests.
       (root + "/dsp/vinetic/bbd")
+      # The echo canceller, which opendeskphone-media uses.
+      (root + "/dsp/dvf99-css/Cargo.toml")
+      (root + "/dsp/dvf99-css/crates/eac")
       # The loaders' board-independent crates, which are members (boot/).
       (lib.fileset.unions (
         map (m: root + "/${m}") (

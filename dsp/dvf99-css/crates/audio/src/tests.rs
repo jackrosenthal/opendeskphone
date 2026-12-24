@@ -424,7 +424,7 @@ fn mic(from: usize, to: usize) -> Vec<i16> {
 
 /// `samples` from a stream's start through the canceller's high-pass.
 fn filtered(samples: Vec<i16>) -> Vec<i16> {
-    let mut f = crate::highpass::HighPass::new(8000);
+    let mut f = dvf99_css_eac::HighPass::new(8000);
     samples.into_iter().map(|s| f.filter(s)).collect()
 }
 

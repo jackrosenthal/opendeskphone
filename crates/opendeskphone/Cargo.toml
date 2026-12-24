@@ -16,7 +16,7 @@ name = "dphone"
 path = "src/main.rs"
 
 [features]
-default = ["web", "d80"]
+default = ["web", "d80", "t5x"]
 # The D80: the touch skin (below) and the D80's updater and DPMA support.
 # On by default, so that the simulator and the tests have every model.  The
 # firmware images of the D40 thru D70 and the Edge B series are built without
@@ -29,6 +29,9 @@ d80 = ["touch", "opendeskphone-update/d80", "opendeskphone-dpma/d80"]
 # The touch skin (`opendeskphone-ui`'s feature `touch`), which the VVX
 # series' firmware binary has for the VVX 500 and 600.
 touch = ["opendeskphone-ui/touch"]
+# The T5x's echo canceller, G.729, and Opus, which the other models have in a
+# DSP or not at all.
+t5x = ["opendeskphone-media/canceller", "opendeskphone-media/codecs"]
 # The web UI.  A feature only so that the rest can be built and tested while
 # that crate is being reworked; every image carries it.
 web = ["dep:opendeskphone-web"]

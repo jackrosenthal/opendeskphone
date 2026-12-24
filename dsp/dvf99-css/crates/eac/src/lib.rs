@@ -12,6 +12,7 @@
 mod dsp;
 mod fft;
 mod frame;
+mod highpass;
 mod nlms;
 mod params;
 mod post;
@@ -20,6 +21,7 @@ mod spectra;
 mod tables;
 
 use frame::Frame;
+pub use highpass::HighPass;
 use nlms::Nlms;
 use post::Post;
 use spectra::{Geometry, Spectra};

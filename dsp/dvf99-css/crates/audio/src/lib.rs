@@ -8,7 +8,6 @@
 pub mod dclass;
 mod ec;
 mod engine;
-mod highpass;
 mod mode;
 mod region;
 

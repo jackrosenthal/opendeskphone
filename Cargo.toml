@@ -156,6 +156,10 @@ opt-level = 3
 [profile.dev.package.pulley-interpreter]
 opt-level = 3
 
+# The echo canceller, whose tests run seconds of audio.
+[profile.dev.package.dvf99-css-eac]
+opt-level = 3
+
 [profile.release]
 opt-level = "s"
 lto = "fat"
@@ -168,6 +172,10 @@ strip = true
 # The app interpreter's inner loop: measured markedly slower when built for
 # size (docs/src/content/docs/dev-guide/app-runtime.md).
 [profile.release.package.pulley-interpreter]
+opt-level = 3
+
+# The T5x's echo canceller, which runs every 10 ms.
+[profile.release.package.dvf99-css-eac]
 opt-level = 3
 
 # The DPMA module for Asterisk (res_open_dpma) runs in a server: it is built

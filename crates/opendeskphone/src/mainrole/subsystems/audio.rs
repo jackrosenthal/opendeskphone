@@ -29,6 +29,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -169,10 +170,12 @@ struct Inner {
     engine: Option<Engine>,
     why_no_engine: String,
     family: opendeskphone_vpm::Family,
-    /// The phone has the DSP, which runs every codec but G.711.  The D80
-    /// has none: what stands in for it runs G.722 and no other
-    /// (`opendeskphone_media::SoftDsp`).
-    dsp_codecs: bool,
+    /// The echo canceller on the ARM (the T5x's), which `dphone audio
+    /// canceller` tunes.
+    canceller: Option<Arc<opendeskphone_media::CancellerControl>>,
+    /// The codecs but G.711 on a phone without the DSP, which otherwise runs
+    /// them (`opendeskphone_media::SoftDsp`).
+    software_codecs: Option<&'static [opendeskphone_vpm::Codec]>,
     /// Which call uses each engine slot.
     slots: [Option<CallId>; SLOTS],
     /// Sockets reserved by `open` and not yet handed to the engine.
@@ -335,7 +338,8 @@ impl AudioService {
                 engine: None,
                 why_no_engine: "not started".into(),
                 family,
-                dsp_codecs: true,
+                canceller: None,
+                software_codecs: None,
                 slots: [None; SLOTS],
                 reserved: HashMap::new(),
                 ports: HashMap::new(),
@@ -622,7 +626,6 @@ impl AudioService {
     /// `wideband`: the link carries wide-band speech (16 kHz), which only
     /// the D80's can.
     pub fn bluetooth_voice(&self, up: bool, wideband: bool) {
-        use std::sync::atomic::Ordering::Relaxed;
         let same = BLUETOOTH_WIDEBAND.swap(wideband, Relaxed) == wideband;
         if BLUETOOTH_VOICE.swap(up, Relaxed) == up && same {
             return;
@@ -1219,9 +1222,9 @@ impl Inner {
         let polycom = self.family == opendeskphone_vpm::Family::Polycom;
         PayloadCodec::ALL
             .into_iter()
-            .filter(|c| c.is_available(self.family))
-            .filter(|c| {
-                self.dsp_codecs || c.dsp_codec().is_none_or(opendeskphone_media::SoftDsp::runs)
+            .filter(|c| match self.software_codecs {
+                Some(software) => c.dsp_codec().is_none_or(|c| software.contains(&c)),
+                None => c.is_available(self.family),
             })
             .filter(|c| {
                 !polycom
@@ -1278,6 +1281,7 @@ struct CardDevice {
     /// The open device is the Bluetooth headset's, at 8 kHz: this many
     /// engine samples per Bluetooth sample.
     bluetooth: Option<usize>,
+    canceller: Arc<opendeskphone_media::CancellerControl>,
     /// Conversion buffer, and the last sample read (for interpolation).
     narrow: Vec<i16>,
     last: i16,
@@ -1332,16 +1336,13 @@ impl AudioDevice for CardDevice {
 
     fn open(&mut self, path: MPath) -> std::io::Result<()> {
         self.close();
-        if path == MPath::Headset
-            && BLUETOOTH_VOICE.load(std::sync::atomic::Ordering::Relaxed)
-            && self.model.is_touch()
-        {
+        if path == MPath::Headset && BLUETOOTH_VOICE.load(Relaxed) && self.model.is_touch() {
             // The D80's voice processor exchanges the audio with the
             // Bluetooth module itself: the device is the phone's own, at
             // its own rate, and nothing is converted here.
             match self.card.open_bluetooth(
                 PcmConfig::voice(self.model),
-                BLUETOOTH_WIDEBAND.load(std::sync::atomic::Ordering::Relaxed),
+                BLUETOOTH_WIDEBAND.load(Relaxed),
             ) {
                 Ok(pcm) => {
                     self.pcm = Some(pcm);
@@ -1366,6 +1367,7 @@ impl AudioDevice for CardDevice {
                     self.pcm = Some(pcm);
                     self.open = Some(path);
                     self.bluetooth = Some(factor);
+                    self.canceller.bluetooth.store(true, Relaxed);
                     return Ok(());
                 }
                 // Fall back to the wired headset jack.
@@ -1394,6 +1396,7 @@ impl AudioDevice for CardDevice {
                 Err(e) => warn!("audio: mixer: {e}"),
             }
         }
+        self.canceller.bluetooth.store(false, Relaxed);
         let pcm = self
             .card
             .open(device, PcmConfig::voice(self.model))
@@ -1525,6 +1528,7 @@ fn build_phone(
             pcm: None,
             open: None,
             bluetooth: None,
+            canceller: Arc::default(),
             narrow: Vec::new(),
             last: 0,
         }),
@@ -1532,13 +1536,32 @@ fn build_phone(
     ))
 }
 
-/// The engine's two devices on the D80 and the Edge B: the sound card, and
-/// in the place of the DSP they do not have,
+fn software_codecs(model: opendeskphone_state::Model) -> &'static [opendeskphone_vpm::Codec] {
+    match model.family() {
+        #[cfg(feature = "t5x")]
+        opendeskphone_state::Family::T5x => opendeskphone_media::SoftDsp::MORE_CODECS,
+        _ => opendeskphone_media::SoftDsp::CODECS,
+    }
+}
+
+/// The engine's two devices on the D80, the Edge B, and the T5x: the
+/// sound card, and in the place of the DSP they do not have,
 /// [`opendeskphone_media::SoftDsp`].
 fn build_phone_without_dsp(
     card: Box<dyn HalAudioCard>,
     model: opendeskphone_state::Model,
+    canceller: Arc<opendeskphone_media::CancellerControl>,
 ) -> Built {
+    // The other phones cancel echo in hardware or in a core of their own.
+    #[cfg(feature = "t5x")]
+    let dsp = if model.family() == opendeskphone_state::Family::T5x {
+        opendeskphone_media::SoftDsp::with_canceller(canceller.clone())
+            .running(software_codecs(model))
+    } else {
+        opendeskphone_media::SoftDsp::new()
+    };
+    #[cfg(not(feature = "t5x"))]
+    let dsp = opendeskphone_media::SoftDsp::new();
     (
         Box::new(CardDevice {
             card,
@@ -1546,10 +1569,11 @@ fn build_phone_without_dsp(
             pcm: None,
             open: None,
             bluetooth: None,
+            canceller,
             narrow: Vec::new(),
             last: 0,
         }),
-        Box::new(opendeskphone_media::SoftDsp::new()),
+        Box::new(dsp),
     )
 }
 
@@ -1563,7 +1587,7 @@ fn build_edge_b(
     opendeskphone_vpm::remoteproc::Remoteproc::find()
         .and_then(|r| r.start())
         .map_err(|e| format!("CSS start: {e}"))?;
-    Ok(build_phone_without_dsp(card, model))
+    Ok(build_phone_without_dsp(card, model, Arc::default()))
 }
 
 fn build_sim(family: opendeskphone_vpm::Family) -> Result<Built, String> {
@@ -1617,6 +1641,7 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>, opus_image: bool) -> A
             crate::model::Family::Touch | crate::model::Family::EdgeB | crate::model::Family::T5x
         );
     let service = AudioService::new(ctx.store.clone(), family);
+    let canceller = Arc::<opendeskphone_media::CancellerControl>::default();
     let voice = model.vvx_voice().filter(|_| !ctx.sim);
     let image = voice.map(|v| match v.opus_firmware {
         Some(opus) if opus_image => opus,
@@ -1624,7 +1649,9 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>, opus_image: bool) -> A
     });
     {
         let mut inner = service.inner.lock().unwrap();
-        inner.dsp_codecs = !without_dsp;
+        inner.software_codecs = without_dsp.then(|| software_codecs(model));
+        inner.canceller = (ctx.model.family() == crate::model::Family::T5x && !ctx.sim)
+            .then(|| canceller.clone());
         inner.dsp_images = voice.and_then(|v| Some((v.firmware, v.opus_firmware?)));
         inner.opus_wanted = opus_image;
         inner.opus_image = Some(voice.is_some_and(|v| image == v.opus_firmware));
@@ -1654,7 +1681,7 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>, opus_image: bool) -> A
                 .await
                 .and_then(|r| r)
             }
-            Some(card) if without_dsp => Ok(build_phone_without_dsp(card, model)),
+            Some(card) if without_dsp => Ok(build_phone_without_dsp(card, model, canceller)),
             Some(card) => contained("dsp-start", Duration::from_secs(30), move || {
                 build_phone(card, model, image)
             })
@@ -2078,6 +2105,16 @@ enum AudioAction {
     },
     /// Mute or unmute the microphone
     Mute { state: OnOff },
+    /// Show or change the echo canceller that runs on the ARM
+    ///
+    /// Changes last until the main role restarts.
+    Canceller {
+        state: Option<OnOff>,
+        /// Samples at 16 kHz from a write to the echo in the microphone (0
+        /// for the path's setting)
+        #[arg(long, value_name = "SAMPLES")]
+        delay: Option<usize>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -2203,7 +2240,6 @@ fn register_diag(ctx: &Context, service: AudioService) {
                     let codecs: Vec<String> = svc.codecs().iter().map(|c| format!("{c:?}")).collect();
                     let levels = match svc.meters() {
                         Some(m) => {
-                            use std::sync::atomic::Ordering::Relaxed;
                             format!(
                                 "levels (last second, of 32767): to device peak {} mean {}; from device peak {} mean {}\nticks: {}  DSP job failures: {}\n",
                                 m.speaker_peak.load(Relaxed),
@@ -2255,6 +2291,26 @@ fn register_diag(ctx: &Context, service: AudioService) {
                     };
                     let _ = svc.set_volume(target, level);
                     Ok(String::new())
+                }
+                AudioAction::Canceller { state, delay } => {
+                    let control = svc.inner.lock().unwrap().canceller.clone();
+                    control.ok_or("this phone has no canceller on the ARM".to_string()).map(|c| {
+                        if let Some(state) = state {
+                            c.on.store(state.is_on(), Relaxed);
+                        }
+                        if let Some(delay) = delay {
+                            c.reference_delay.store(delay, Relaxed);
+                        }
+                        format!(
+                            "canceller: {}\ndelay: {}\necho reduction: {:.1} dB\n",
+                            if c.on.load(Relaxed) { "on" } else { "off" },
+                            match c.reference_delay.load(Relaxed) {
+                                0 => "the path's setting".to_string(),
+                                samples => format!("{samples} samples"),
+                            },
+                            f64::from(c.erle_q8.load(Relaxed)) / 256.0
+                        )
+                    })
                 }
                 AudioAction::Mute { state } => {
                     svc.command(Command::SetMute { on: state.is_on() }).map(|_| String::new()).map_err(|e| format!("{e:?}"))
@@ -3011,6 +3067,20 @@ mod dsp_image_tests {
             &served,
             &Default::default(),
         )
+    }
+
+    #[test]
+    fn a_phone_without_the_dsp_offers_its_software_codecs() {
+        use PayloadCodec::*;
+        let svc = AudioService::new(Store::new(Model::T54W), opendeskphone_vpm::Family::Old);
+        let codecs = |model| {
+            let mut inner = svc.inner.lock().unwrap();
+            inner.software_codecs = Some(software_codecs(model));
+            inner.codecs()
+        };
+        assert_eq!(codecs(Model::D80), [G722, Pcmu, Pcma]);
+        #[cfg(feature = "t5x")]
+        assert_eq!(codecs(Model::T54W), [G722, Pcmu, Pcma, G729, Opus]);
     }
 
     #[test]

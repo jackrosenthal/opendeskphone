@@ -7,15 +7,15 @@
 //! canceller's output two blocks after the microphone, and zeros for the
 //! first two blocks.  The main loop's [`Worker`] runs the cancellers on
 //! the full blocks.  The canceller takes the microphone and the reference
-//! through the same DC-blocking high-pass ([`crate::highpass`]).  A block
+//! through the same DC-blocking high-pass ([`HighPass`]).  A block
 //! that the worker has not finished when the block's output is due passes
 //! the raw microphone through and counts as an overrun.
 
 use crate::Region;
-use crate::highpass::HighPass;
 use core::cell::UnsafeCell;
 use core::mem::offset_of;
 use core::ptr;
+use dvf99_css_eac::HighPass;
 use dvf99_css_eac::{Eac, Error, PARAMS_WORDS, Params, Profile, Report};
 use dvf99_css_shm::{CANCELLERS, Canceller, canceller, canceller_offset, stream};
 

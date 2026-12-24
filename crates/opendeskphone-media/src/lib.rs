@@ -58,6 +58,8 @@
 //!    peaks, DC offset); the engine assumes signed 16-bit samples at 32 kHz
 //!    (new) or 16 kHz (old).
 
+#[cfg(feature = "canceller")]
+mod aec;
 pub mod bands;
 pub mod device;
 pub mod dtmf;
@@ -80,6 +82,6 @@ pub use engine::{
     Command, DtmfMode, Engine, EngineCore, EngineOptions, Event, Meters, PayloadCodec, SrtpConfig,
     StreamConfig, StreamStats,
 };
-pub use softdsp::SoftDsp;
+pub use softdsp::{CancellerControl, SoftDsp};
 pub use vpmdsp::{VpmDsp, VpmDspOptions};
 pub use vvxdsp::{VvxDsp, VvxDspOptions};

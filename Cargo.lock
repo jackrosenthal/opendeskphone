@@ -319,7 +319,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "64f80e3a583b5458e1bc164971cd0102f30a84812ddb2524b618bc298f29a086"
 dependencies = [
  "fearless_simd",
+ "g729-sys",
  "libm",
+ "opus-rs",
 ]
 
 [[package]]
@@ -1640,6 +1642,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dvf99-css-eac"
+version = "0.0.0"
+
+[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2356,6 +2362,12 @@ dependencies = [
  "pin-project-lite",
  "slab",
 ]
+
+[[package]]
+name = "g729-sys"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ada2c88832812e768f344731c1e21d082ea59836d398d62a2f57d13fee154e0d"
 
 [[package]]
 name = "generator"
@@ -4269,6 +4281,7 @@ name = "opendeskphone-media"
 version = "3.4.4"
 dependencies = [
  "audio-codec",
+ "dvf99-css-eac",
  "getrandom 0.4.4",
  "libc",
  "opendeskphone-srtp",
@@ -4652,6 +4665,15 @@ dependencies = [
  "crc",
  "lzma-rust2",
  "sha2 0.11.3",
+]
+
+[[package]]
+name = "opus-rs"
+version = "0.1.42"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bafbcaf2ed381cdf68ced4ed8d16517de90ffd7424e36f0b9e45d67fbe30b1f9"
+dependencies = [
+ "libm",
 ]
 
 [[package]]

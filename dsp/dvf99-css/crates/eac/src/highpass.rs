@@ -1,4 +1,4 @@
-//! The DC-blocking high-pass ahead of the echo canceller: a second-order
+//! The DC-blocking high-pass for the audio ahead of the echo canceller: a second-order
 //! Butterworth biquad with its -3 dB corner at 145 Hz, the lower edge of
 //! the pass band of the stock firmware's band-pass on the microphone and
 //! the reference (`EEQ_H` and `EEQ_G`).  The microphone and the reference
@@ -10,7 +10,7 @@ const CORNER_HZ: f64 = 145.0;
 /// Direct form I, with the output's state in Q14 so that the filter
 /// stays accurate at low frequencies.
 #[derive(Clone, Copy)]
-pub(crate) struct HighPass {
+pub struct HighPass {
     /// b0, b1, b2, a1, a2, normalized by a0, Q30.
     k: [i32; 5],
     x: [i32; 2],
@@ -21,7 +21,8 @@ const K8000: [i32; 5] = coefficients(8000.0);
 const K16000: [i32; 5] = coefficients(16000.0);
 
 impl HighPass {
-    pub(crate) const fn new(rate: u32) -> HighPass {
+    /// `rate` is 8000 or 16000.
+    pub const fn new(rate: u32) -> HighPass {
         HighPass {
             k: if rate == 8000 { K8000 } else { K16000 },
             x: [0; 2],
@@ -29,7 +30,7 @@ impl HighPass {
         }
     }
 
-    pub(crate) fn filter(&mut self, x: i16) -> i16 {
+    pub fn filter(&mut self, x: i16) -> i16 {
         let [b0, b1, b2, a1, a2] = self.k.map(i64::from);
         let x0 = i64::from(x);
         let [x1, x2] = self.x.map(i64::from);
