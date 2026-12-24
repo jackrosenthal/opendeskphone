@@ -1,0 +1,9 @@
+[build]
+target = "armv7a-none-eabi"
+
+[unstable]
+build-std = ["core"]
+build-std-features = ["compiler-builtins-mem"]
+
+[profile.release]
+trim-paths = "all"

@@ -660,6 +660,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-t5x-boot"
+version = "3.4.4"
+dependencies = [
+ "aes",
+ "crc",
+ "odp-boot0",
+]
+
+[[package]]
+name = "odp-t5x-stub"
+version = "0.0.0"
+dependencies = [
+ "crc",
+ "odp-t5x-boot",
+]
+
+[[package]]
 name = "odp-vvx-boot"
 version = "3.4.4"
 dependencies = [
