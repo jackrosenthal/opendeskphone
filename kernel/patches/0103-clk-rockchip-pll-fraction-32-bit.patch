@@ -1,0 +1,28 @@
+clk: rockchip: fix the rate of fractional PLLs on 32-bit
+
+The product of the parent's rate and a PLL's 24-bit fraction does not fit in
+an unsigned long on 32-bit ARM, so most of the fraction got lost.  On the
+RK3308, VPLL0 and VPLL1 read as 786.000 and 900.000 MHz instead of 786.432
+and 903.168 MHz.  The I2S clocks divided from them then ran up to 0.35 %
+fast, with playback and capture at different rates.
+
+--- a/drivers/clk/rockchip/clk-pll.c
++++ b/drivers/clk/rockchip/clk-pll.c
+@@ -180,7 +180,7 @@ static unsigned long rockchip_rk3036_pll
+ 
+ 	if (cur.dsmpd == 0) {
+ 		/* fractional mode */
+-		u64 frac_rate64 = prate * cur.frac;
++		u64 frac_rate64 = (u64)prate * cur.frac;
+ 
+ 		do_div(frac_rate64, cur.refdiv);
+ 		rate64 += frac_rate64 >> 24;
+@@ -664,7 +664,7 @@ static unsigned long rockchip_rk3399_pll
+ 
+ 	if (cur.dsmpd == 0) {
+ 		/* fractional mode */
+-		u64 frac_rate64 = prate * cur.frac;
++		u64 frac_rate64 = (u64)prate * cur.frac;
+ 
+ 		do_div(frac_rate64, cur.refdiv);
+ 		rate64 += frac_rate64 >> 24;
