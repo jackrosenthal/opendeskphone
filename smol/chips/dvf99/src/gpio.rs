@@ -49,6 +49,7 @@ pub enum Pull {
 /// Pad select bits: 0 to 31 in SPCR1, 32 to 63 in SPCR2.
 pub mod pad {
     pub const EMACA: u8 = 14;
+    pub const SPI2: u8 = 19;
     /// UART2 on A28 and A29 when set, E16 and E17 when clear.
     pub const UART2_LOCATION: u8 = 24;
     pub const UART2: u8 = 25;

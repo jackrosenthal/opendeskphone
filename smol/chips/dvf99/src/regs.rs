@@ -10,6 +10,8 @@ pub const WDT: usize = 0x0570_0000;
 pub const TIMER1: usize = 0x0580_0000;
 pub const UART1: usize = 0x05A0_0000;
 pub const UART2: usize = 0x05B0_0000;
+pub const SPI2: usize = 0x05E0_0000;
+pub const DAIF: usize = 0x0630_0000;
 pub const CCU0: usize = 0x0700_0000;
 
 #[cfg(not(test))]

@@ -177,6 +177,7 @@ struct Buffer(UnsafeCell<[u8; PAGE + OOB]>);
 // SAFETY: only the one `Nand`, which `TAKEN` guards, touches the buffer.
 unsafe impl Sync for Buffer {}
 
+#[unsafe(link_section = ".bss.dma")]
 static BUFFER: Buffer = Buffer(UnsafeCell::new([0; PAGE + OOB]));
 static TAKEN: Mutex<Cell<bool>> = Mutex::new(Cell::new(false));
 
@@ -371,6 +372,27 @@ impl Nand {
         regs::write(TIMEOUT, 0);
         self.run(SEQ_ERASE | self.row_cycles(), None)?;
         chip_status()
+    }
+
+    /// Erases `block` if the chip can, then programs a bad block marker,
+    /// as Linux does.
+    pub fn mark_bad(&mut self, block: u32) -> Result<(), Error> {
+        let _ = self.erase_block(block);
+        let page = block
+            .checked_mul(self.geometry.pages_per_block)
+            .ok_or(Error::OutOfRange)?;
+        self.check(page)?;
+        let buf = self.buffer();
+        buf[0] = 0;
+        buf[1..OOB].fill(0xFF);
+        let seq = SEQ_PROGRAM | self.row_cycles();
+        self.transfer(seq, CMD_PROGRAM, page, PAGE as u32, OOB as u32, 0);
+        self.run(seq, None)?;
+        // A failing block may take the mark all the same.
+        match chip_status() {
+            Err(Error::Failed) if self.is_bad(block)? => Ok(()),
+            status => status,
+        }
     }
 
     /// Holds the controller and both CCUs in reset, with the controller's

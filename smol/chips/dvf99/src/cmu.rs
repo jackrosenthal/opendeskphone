@@ -9,6 +9,8 @@ const CPUCLKCTL: usize = CMU + 0x14;
 pub(crate) const CLKSWCTL: usize = CMU + 0x1C;
 pub(crate) const CLKDIV1: usize = CMU + 0x20;
 pub(crate) const CLKDIV2: usize = CMU + 0x24;
+pub(crate) const CLKDIV3: usize = CMU + 0x28;
+pub(crate) const CLKDIV5: usize = CMU + 0x30;
 pub(crate) const SWSYSRST: usize = CMU + 0x40;
 pub(crate) const RSTSR: usize = CMU + 0x48;
 const SWCHWRST: usize = CMU + 0x50;
@@ -36,7 +38,11 @@ impl Clock {
     pub const UART1: Clock = Clock(6);
     pub const UART2: Clock = Clock(7);
     pub const NFC: Clock = Clock(14);
+    /// The interface to the DVF9A.
+    pub const DAIF: Clock = Clock(20);
+    pub const APU: Clock = Clock(26);
     pub const TIMER1: Clock = Clock(32);
+    pub const SPI2: Clock = Clock(39);
     pub const ETH_REF: Clock = Clock(48);
     pub const ETH_INT: Clock = Clock(49);
 }
@@ -53,6 +59,8 @@ impl Reset {
     pub const NFC: Reset = Reset(14);
     /// Timers 1 and 2.
     pub const TIMER1: Reset = Reset(32);
+    pub const DAIF: Reset = Reset(34);
+    pub const SPI2: Reset = Reset(39);
     /// Both coherency control units.
     pub const CCU: Reset = Reset(52);
 }

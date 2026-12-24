@@ -26,6 +26,7 @@ struct Dummy(UnsafeCell<[u32; 16]>);
 // SAFETY: only the CCU writes the dummy word, and the CPU never reads the word.
 unsafe impl Sync for Dummy {}
 
+#[unsafe(link_section = ".bss.dma")]
 static DUMMY: Dummy = Dummy(UnsafeCell::new([0; 16]));
 
 /// Sets the CCU up; its reset must be released.

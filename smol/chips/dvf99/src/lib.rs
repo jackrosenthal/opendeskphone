@@ -1,7 +1,7 @@
 //! DSP Group DVF99 support for a polled loader: clocks and resets, pins and
 //! GPIO, the UART, a free-running timer, the watchdog, the keypad, SoC
-//! reset, CP15 cache control, the RMII clocks, and the NAND flash
-//! controller.
+//! reset, CP15 cache control, the MMU, the Ethernet clocks, the SPI
+//! controller, the DVF9A, and the NAND flash controller.
 //!
 //! Interrupts stay off: every driver polls.  Each driver's `init` brings
 //! the block up from any state, held in reset or left running: `init`
@@ -14,9 +14,9 @@
 //! loader in SDRAM: the PLLs, the core voltage, and SDRAM.  The board's
 //! start code switches to SVC mode with IRQ and FIQ masked, sets the cache
 //! state ([`cp15`]) before any stack exists, sets the stack, and clears
-//! `.bss`.  The NAND controller takes CPU addresses as bus addresses, so
-//! the MMU stays off and `.bss`, which holds the NAND buffer, must be in
-//! SDRAM.
+//! `.bss`.  The NAND controller takes CPU addresses as bus addresses, and
+//! the CPU's caches do not see its DMA.  A program that turns on the data
+//! cache ([`mmu`]) must map `.bss.dma` at its physical address, uncached.
 //!
 //! [`early::init`] brings up the timer and the console with the
 //! preloader's clock rate, prints the banner, and starts the timer.  Call
@@ -37,13 +37,17 @@ pub mod cp15;
 pub mod cpu;
 #[cfg(all(target_arch = "arm", target_os = "none"))]
 mod cs;
+pub mod dvf9a;
 pub mod early;
 pub mod eth;
 pub mod gpio;
 pub mod keypad;
+#[cfg(target_arch = "arm")]
+pub mod mmu;
 pub mod nand;
 mod regs;
 pub mod reset;
+pub mod spi;
 pub mod timer;
 pub mod uart;
 pub mod watchdog;
