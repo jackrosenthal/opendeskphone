@@ -96,15 +96,14 @@ impl Aes {
         let mut key = Self::KEY;
         swap_words(&mut key);
         let cipher = ::aes::Aes256::new(&key.into());
-        for block in buf.as_chunks_mut::<{ Self::BLOCK }>().0 {
-            swap_words(block);
-            if decrypt {
-                cipher.decrypt_block(block.into());
-            } else {
-                cipher.encrypt_block(block.into());
-            }
-            swap_words(block);
+        swap_words(buf);
+        let blocks = ::aes::Block::slice_as_chunks_mut(buf).0;
+        if decrypt {
+            cipher.decrypt_blocks(blocks);
+        } else {
+            cipher.encrypt_blocks(blocks);
         }
+        swap_words(buf);
         Ok(())
     }
 }

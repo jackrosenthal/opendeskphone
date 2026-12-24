@@ -3,18 +3,25 @@
 //! kernel image that U-Boot loads from a bank, and the models' device trees.
 //! Only the feature `flash` accesses flash.
 //!
-//! Without the feature `std`, only [`block`] and [`Bank`] are left.
+//! Without the feature `std`, [`block`], [`mark`], and [`Bank`] are left, and
+//! with the feature `image` also what makes a bank.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+#[cfg(feature = "image")]
+extern crate alloc;
+
 pub mod block;
-#[cfg(feature = "std")]
+#[cfg(feature = "image")]
 mod board;
 #[cfg(feature = "std")]
 mod env;
 #[cfg(feature = "flash")]
 pub mod flash;
-#[cfg(feature = "std")]
+pub mod mark;
+#[cfg(feature = "image")]
+pub mod rootfs;
+#[cfg(feature = "image")]
 pub mod uimage;
 
 #[cfg(feature = "std")]
@@ -24,7 +31,9 @@ use crc::{CRC_32_ISO_HDLC, Crc};
 
 pub use block::{ENV_LEN, Form};
 #[cfg(feature = "std")]
-pub use board::{BOARDS, Board, board};
+pub use board::board;
+#[cfg(feature = "image")]
+pub use board::{BOARDS, Board};
 #[cfg(feature = "std")]
 pub use env::{Trial, UserEnv, clear_bootmode, confirm, early_step, on_trial, restore, select};
 

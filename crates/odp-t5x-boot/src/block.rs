@@ -101,6 +101,19 @@ fn find(block: &[u8; ENV_LEN], name: &str) -> Option<core::ops::Range<usize>> {
     }
 }
 
+/// The value of `name` in a valid `block`.
+pub fn get<'a>(block: &'a [u8; ENV_LEN], name: &str) -> Option<&'a [u8]> {
+    block.get(find(block, name)?)
+}
+
+/// The bank that a valid `block` selects, as U-Boot reads the variable.
+pub fn selected(block: &[u8; ENV_LEN]) -> Bank {
+    match get(block, BANK) {
+        Some(b"1") => Bank::Two,
+        _ => Bank::One,
+    }
+}
+
 /// Starts the pending trial of the selected bank in a valid `block`: the
 /// trial is marked as started, and the other bank is selected.  Returns
 /// `false`, with `block` unchanged, when there is no such trial.

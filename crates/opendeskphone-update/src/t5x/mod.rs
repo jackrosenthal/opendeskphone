@@ -16,7 +16,6 @@ mod package;
 pub mod stock;
 #[cfg(test)]
 mod tests;
-mod ubifs;
 
 use std::io::Read;
 use std::path::Path;
@@ -82,11 +81,9 @@ pub fn stock_info(start: &[u8], model: &str) -> Result<StockInfo> {
     })
 }
 
-/// As stock's updater checks the device ID.
 fn check_device(header: &Header, model: &str) -> Result<()> {
-    let ids = BOARDS.iter().filter(|b| b.model == model).map(|b| b.id);
-    let mut fits = ids.map(|id| header.device_id == u32::from(id) || header.cids.contains(&id));
-    match fits.any(|f| f) {
+    let mut boards = BOARDS.iter().filter(|b| b.model == model);
+    match boards.any(|b| header.is_for(b.id)) {
         true => Ok(()),
         false => Err(UpdateError::WrongModel {
             image: header.device.to_string(),

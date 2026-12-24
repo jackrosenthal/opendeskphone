@@ -7,12 +7,13 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use odp_t5x_boot::rootfs;
 use opendeskphone_hal::{Mtd, UbiVolume};
 use opendeskphone_ota::proto::Manifest;
 use opendeskphone_yealink_image::ubifs::{MAGIC_NODES, MAGIC_PLAIN, MAGIC_SUPERBLOCK};
 use sha2::{Digest, Sha256};
 
-use super::{stock, ubifs};
+use super::stock;
 use crate::error::{Result, UpdateError};
 use crate::flash;
 use crate::slots::{SlotImage, Written};
@@ -122,13 +123,13 @@ impl<W: Write> Write for Hashed<W> {
 pub(super) fn check_room(mtd: &mut dyn Mtd, part: &str, len: u64) -> Result<()> {
     let mut p = mtd.open(part)?;
     let block = p.info().erase_size as u64;
-    if block != ubifs::LEB as u64 + UBI_HEADERS {
+    if block != rootfs::LEB as u64 + UBI_HEADERS {
         return Err(UpdateError::Layout(format!(
             "{part}: erase blocks of {block} bytes"
         )));
     }
     let (good, bad) = flash::capacity(p.as_mut())?;
-    let lebs = (good / block).saturating_sub(UBI_BLOCKS + ubifs::LEBS as u64);
+    let lebs = (good / block).saturating_sub(UBI_BLOCKS + rootfs::LEBS as u64);
     room(part, len, lebs, block - UBI_HEADERS)
         .map_err(|e| UpdateError::Layout(format!("{e}, with {bad} bad blocks")))
 }
@@ -171,17 +172,24 @@ impl<'a> Writer<'a> {
         };
         let device = writer.mtd.ubi_device(part)?;
         let leb = device.leb_size as u64;
-        let free = device.free_lebs.saturating_sub(ubifs::LEBS) as u64;
+        let free = device.free_lebs.saturating_sub(rootfs::LEBS) as u64;
         room(part, len, free, leb).map_err(UpdateError::Layout)?;
-        let size = Some(ubifs::LEBS as u64 * leb);
+        let size = Some(rootfs::LEBS as u64 * leb);
         writer.mtd.ubi_create_volume(part, 0, BOOT, size, false)?;
         // The kernel reads a static volume to the end in the first open after
         // an attach, which takes seconds of each boot, and only warns about
         // an error.
         writer.mtd.ubi_create_volume(part, 1, ROOT, None, false)?;
         let mut boot = writer.mtd.ubi_volume_on(part, BOOT)?;
-        boot.start_update(ubifs::LEN)?;
-        for block in ubifs::blocks() {
+        let empty = rootfs::Volume::new(&[]).expect("no files fit");
+        let last = empty.len() - 1;
+        let len = last as usize * rootfs::LEB + empty.block(last).len();
+        boot.start_update(len as u64)?;
+        for i in 0..=last {
+            let mut block = empty.block(i);
+            if i < last {
+                block.resize(rootfs::LEB, 0xff);
+            }
             boot.write(&block)?;
         }
         Ok(writer)

@@ -36,6 +36,31 @@ pub fn unpack_size(data: &[u8]) -> Result<Option<u64>, Error> {
     Ok((size != u64::MAX).then_some(size))
 }
 
+/// Decompresses a stream in memory in parts.
+pub struct Reader<'a>(LzmaReader<&'a [u8]>);
+
+impl<'a> Reader<'a> {
+    /// A stream whose dictionary and probability model need more than
+    /// `limit_kb` KiB is an error.
+    pub fn new(data: &'a [u8], limit_kb: u32) -> Result<Reader<'a>, Error> {
+        LzmaReader::new_mem_limit(data, limit_kb, None)
+            .map(Reader)
+            .map_err(lzma)
+    }
+
+    /// Fills `buf`, or its start with what is left, and returns the length.
+    pub fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
+        let mut len = 0;
+        while len < buf.len() {
+            match self.0.read(&mut buf[len..]).map_err(lzma)? {
+                0 => break,
+                n => len += n,
+            }
+        }
+        Ok(len)
+    }
+}
+
 /// Decompresses the stream in `data`.
 pub fn decompress(data: &[u8]) -> Result<Vec<u8>, Error> {
     // The header may promise more than the data holds.
@@ -44,14 +69,14 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>, Error> {
 }
 
 fn drain(mut out: Vec<u8>, data: &[u8]) -> Result<Vec<u8>, Error> {
-    let mut reader = LzmaReader::new_mem_limit(data, MEM_LIMIT_KB, None).map_err(lzma)?;
+    let mut reader = Reader::new(data, MEM_LIMIT_KB)?;
     let mut buf = [0u8; CHUNK];
     loop {
-        let n = reader.read(&mut buf).map_err(lzma)?;
-        if n == 0 {
+        let n = reader.read(&mut buf)?;
+        out.extend_from_slice(&buf[..n]);
+        if n < CHUNK {
             return Ok(out);
         }
-        out.extend_from_slice(&buf[..n]);
     }
 }
 

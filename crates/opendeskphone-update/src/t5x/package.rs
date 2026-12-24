@@ -4,6 +4,7 @@
 
 use std::io::Read;
 
+use odp_t5x_boot::rootfs::KERNEL_MAX;
 use odp_t5x_boot::uimage;
 use opendeskphone_hal::Mtd;
 use opendeskphone_ota::Target;
@@ -15,7 +16,6 @@ use sha2::{Digest, Sha256};
 
 use super::bank::{self, UIMAGE, Writer};
 use super::image_error;
-use super::ubifs::KERNEL_MAX;
 use crate::error::{Result, UpdateError};
 use crate::slots::{PackageInfo, SlotImage, Written};
 

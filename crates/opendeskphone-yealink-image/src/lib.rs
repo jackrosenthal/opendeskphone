@@ -3,7 +3,8 @@
 //! ([`rom`]), the ciphers ([`cypher`]), the LZMA of blocks
 //! ([`lzma`]), and the ciphered UBIFS of `rfs` ([`ubifs`]).
 //! [`rom::Rom`] holds a file in memory, for the build host;
-//! [`reader::RomReader`] streams one, for a phone.
+//! [`reader::RomReader`] streams one, for a phone; and [`rom::open`] reads
+//! one in place, for a loader.
 //!
 //! # The file
 //!
@@ -179,5 +180,5 @@ pub mod ubifs;
 
 pub use rom::{
     BLOCK_ALIGN, Block, BlockCipher, BlockHeader, Checksum, Digest, Error, HEADER_LEN, Header,
-    Kind, Rom, TRAILER_LEN, Text,
+    Kind, Part, Rom, TRAILER_LEN, Text, open,
 };

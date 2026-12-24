@@ -9,8 +9,10 @@ publish = false
 
 [features]
 default = ["std"]
-# Everything but `block`, which the entry stub uses.
-std = ["dep:odp-boot0"]
+# Everything but `block` and `mark`, which the boot programs use.
+std = ["image"]
+# The contents of a bank and the boards, without `std`.
+image = ["dep:odp-boot0"]
 # `flash`, which reads and writes the environment in the phone's flash.
 flash = ["std", "dep:opendeskphone-hal"]
 

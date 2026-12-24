@@ -1,11 +1,15 @@
 //! The kernel image that U-Boot loads from a bank: `/uImage` in the bank's
 //! volume `rootfs`.
 
+use core::fmt;
+#[cfg(feature = "std")]
 use std::io::{Read, Write};
 
 use odp_boot0::uimage::{ARCH_ARM, COMP_NONE, HEADER_LEN, Header, NAME_LEN, OS_LINUX, TYPE_KERNEL};
 
-use crate::{CRC32, Error};
+use crate::CRC32;
+#[cfg(feature = "std")]
+use crate::Error;
 
 /// The most bytes of a `uImage`, the header included, that stay below the
 /// boot logo's frame buffer when U-Boot loads the file.
@@ -14,40 +18,52 @@ pub const MAX_LEN: usize = 14 << 20;
 /// Where U-Boot copies the payload to, and starts it.
 const LOAD: u32 = 0x0200_8000;
 
-/// Writes the `uImage` of the entry stub `stub` (`boot/t5x-stub`), `zimage`,
-/// and the device tree `dtb`, with `version` in the image's name.  An image
-/// above [`MAX_LEN`] is an error, before the first byte is written.
-pub fn write(
-    out: &mut dyn Write,
-    stub: &[u8],
-    zimage: &[u8],
-    dtb: &[u8],
-    version: &str,
-) -> Result<(), Error> {
-    // The stub starts the kernel right after the stub, and the kernel finds
-    // the device tree right after the zImage.
-    let parts = [stub, zimage, dtb];
+/// Why no `uImage` can be made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unfit {
+    Unaligned,
+    /// The payload has so many bytes.
+    TooLarge(usize),
+}
 
-    // The kernel takes the device tree in place, at a multiple of 8.
+impl fmt::Display for Unfit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Unfit::Unaligned => {
+                f.write_str("the stub's or the kernel's length is not a multiple of 8")
+            }
+            Unfit::TooLarge(size) => write!(
+                f,
+                "the stub, the kernel, and the device tree have {size} bytes, and U-Boot takes {}",
+                MAX_LEN - HEADER_LEN
+            ),
+        }
+    }
+}
+
+/// The header of the `uImage` whose payload is `parts`: the entry stub
+/// (`boot/t5x-stub`), the zImage, and the device tree.  `version` goes in the
+/// image's name.
+pub fn header(parts: [&[u8]; 3], version: &str) -> Result<Header, Unfit> {
+    // The stub starts the kernel right after the stub, and the kernel finds
+    // the device tree right after the zImage, and takes the device tree in
+    // place, at a multiple of 8.
     if parts[..2].iter().any(|p| p.len() % 8 != 0) {
-        return Err(Error::Invalid(
-            "the stub's or the kernel's length is not a multiple of 8".into(),
-        ));
+        return Err(Unfit::Unaligned);
     }
     let size = parts.iter().map(|p| p.len()).sum::<usize>();
     if size > MAX_LEN - HEADER_LEN {
-        return Err(Error::Invalid(format!(
-            "the stub, the kernel, and the device tree have {size} bytes, and U-Boot takes {}",
-            MAX_LEN - HEADER_LEN
-        )));
+        return Err(Unfit::TooLarge(size));
     }
     let mut crc = CRC32.digest();
     parts.iter().for_each(|p| crc.update(p));
-    let title = format!("Open Desk Phone {version}");
-    let len = title.len().min(NAME_LEN - 1);
     let mut name = [0; NAME_LEN];
-    name[..len].copy_from_slice(&title.as_bytes()[..len]);
-    let header = Header {
+    let title = "Open Desk Phone ".bytes().chain(version.bytes());
+    // The last byte stays 0.
+    for (to, from) in name[..NAME_LEN - 1].iter_mut().zip(title) {
+        *to = from;
+    }
+    Ok(Header {
         time: 0,
         size: size as u32,
         load: LOAD,
@@ -58,7 +74,21 @@ pub fn write(
         kind: TYPE_KERNEL,
         comp: COMP_NONE,
         name,
-    };
+    })
+}
+
+/// Writes the `uImage` of `stub`, `zimage`, and `dtb` as [`header`] describes.
+/// An image above [`MAX_LEN`] is an error, before the first byte is written.
+#[cfg(feature = "std")]
+pub fn write(
+    out: &mut dyn Write,
+    stub: &[u8],
+    zimage: &[u8],
+    dtb: &[u8],
+    version: &str,
+) -> Result<(), Error> {
+    let parts = [stub, zimage, dtb];
+    let header = header(parts, version).map_err(|e| Error::Invalid(e.to_string()))?;
     out.write_all(&header.to_bytes())?;
     for part in parts {
         out.write_all(part)?;
@@ -68,6 +98,7 @@ pub fn write(
 
 /// Checks that U-Boot takes the `uImage` that `image` reads: stock's or Open
 /// Desk Phone's.
+#[cfg(feature = "std")]
 pub fn check(image: &mut dyn Read) -> Result<(), Error> {
     let invalid = |e: odp_boot0::uimage::Error| Error::Invalid(e.to_string());
     let mut head = [0; HEADER_LEN];

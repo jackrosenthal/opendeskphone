@@ -1,5 +1,6 @@
 //! The device tree for a phone.
 
+#[cfg(feature = "std")]
 use crate::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +37,7 @@ pub const BOARDS: &[Board] = &[
 /// The board of the phone whose stock kernel command line has
 /// `hwversion=<hwversion>`, such as `96.0.1.0.0.0.0`.  Only an ID that
 /// [`BOARDS`] lacks is an error.
+#[cfg(feature = "std")]
 pub fn board(hwversion: &str) -> Result<&'static Board, Error> {
     let number = |i| hwversion.split('.').nth(i)?.parse::<u8>().ok();
     let bit = number(6).is_some_and(|n| n & 1 != 0);
@@ -46,7 +48,7 @@ pub fn board(hwversion: &str) -> Result<&'static Board, Error> {
         .ok_or_else(|| Error::Hardware(hwversion.into()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
 

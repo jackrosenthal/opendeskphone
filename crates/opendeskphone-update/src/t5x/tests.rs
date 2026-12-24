@@ -265,7 +265,8 @@ fn a_second_image_of_a_kind_is_refused() {
 #[test]
 fn a_kernel_that_does_not_fit_is_refused_before_the_erase() {
     let mut odp = odp(2);
-    odp.kernel.resize(super::ubifs::KERNEL_MAX as usize, 0);
+    odp.kernel
+        .resize(odp_t5x_boot::rootfs::KERNEL_MAX as usize, 0);
     let mut nand = phone(Bank::One, SMALL);
     install(&mut nand, Bank::One, &odp.file()).unwrap_err();
     assert!(nand.take_ops().is_empty());

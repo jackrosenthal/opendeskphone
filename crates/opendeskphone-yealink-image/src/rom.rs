@@ -496,6 +496,12 @@ impl Header {
         Ok(h)
     }
 
+    /// Whether the file is for a phone with this device ID, as stock's
+    /// updater checks.  0 stands for no device.
+    pub fn is_for(&self, device_id: u8) -> bool {
+        device_id != 0 && (self.device_id == u32::from(device_id) || self.cids.contains(&device_id))
+    }
+
     /// Checks and parses the header at `at`.
     pub fn parse(b: &[u8], at: usize) -> Result<Header, Error> {
         let h: [u8; HEADER_LEN] = b
@@ -826,70 +832,16 @@ impl Rom {
 
     /// Checks and parses the whole of `file`.
     pub fn parse(file: &[u8]) -> Result<Rom, Error> {
-        let header = Header::parse(file, 0)?;
-        let end = HEADER_LEN.checked_add(header.length as usize);
-        let mut body = match end.and_then(|end| file.get(HEADER_LEN..end)) {
-            Some(body) => body.to_vec(),
-            None => {
-                return Err(Error::Eof {
-                    what: "The file ends",
-                    at: file.len(),
-                    inside: "the ROM's blocks",
-                });
-            }
-        };
-        let mut blocks = Vec::new();
-        let mut at = 0;
-        while at < body.len() {
-            let block = &mut body[at..];
-            if block.len() < HEADER_LEN {
-                return Err(Error::Eof {
-                    what: "The ROM's blocks end",
-                    at: HEADER_LEN + header.length as usize,
-                    inside: "a block header",
-                });
-            }
-            header.crypto.decrypt(&mut block[..HEADER_LEN], 0)?;
-            let h = BlockHeader::parse(block, HEADER_LEN + at)?;
-            let total = h.total as usize;
-            if total < HEADER_LEN || total > block.len() || h.length as usize > total - HEADER_LEN {
-                return Err(Error::BlockLayout {
-                    name: h.name,
-                    length: h.length,
-                    total: h.total,
-                });
-            }
-            if header.crypto == Crypto::Aes && !total.is_multiple_of(16) {
-                return Err(Error::Unaligned {
-                    name: h.name,
-                    total: h.total,
-                });
-            }
-            header
-                .crypto
-                .decrypt(&mut block[HEADER_LEN..total], HEADER_LEN)?;
-            let (data, padding) = block[HEADER_LEN..total].split_at(h.length as usize);
-            let computed = h.checksum.of(data);
-            if computed != h.verify {
-                return Err(Error::DataChecksum {
-                    name: h.name,
-                    stored: h.verify,
-                    computed,
-                });
-            }
-            blocks.push(Block {
-                header: h,
-                data: data.to_vec(),
-                padding: padding.to_vec(),
-            });
-            at += total;
-        }
-        if header.blocks as usize != blocks.len() {
-            return Err(Error::BlockCount {
-                declared: header.blocks,
-                found: blocks.len(),
-            });
-        }
+        let mut file = file.to_vec();
+        let (header, parts) = open(&mut file, &mut || {})?;
+        let blocks = parts
+            .into_iter()
+            .map(|p| Block {
+                header: p.header,
+                data: p.data.to_vec(),
+                padding: p.padding.to_vec(),
+            })
+            .collect();
         let trailer = file[HEADER_LEN + header.length as usize..].to_vec();
         Ok(Rom {
             header,
@@ -928,6 +880,95 @@ impl Rom {
     pub fn block_mut(&mut self, name: &str) -> Option<&mut Block> {
         self.blocks.iter_mut().find(|b| b.header.name.is(name))
     }
+}
+
+/// A block of a ROM in memory, decrypted, and still through its cipher.
+pub struct Part<'a> {
+    pub header: BlockHeader,
+    pub data: &'a mut [u8],
+    pub padding: &'a [u8],
+}
+
+/// The bytes that [`open`] handles between two ticks: whole blocks of every
+/// cipher.
+const TICK: usize = 1 << 16;
+
+/// Checks the whole of `file` and decrypts the blocks in place, for a phone
+/// without the RAM for a copy.  Calls `tick` often.
+pub fn open<'a>(
+    file: &'a mut [u8],
+    tick: &mut dyn FnMut(),
+) -> Result<(Header, Vec<Part<'a>>), Error> {
+    let header = Header::parse(file, 0)?;
+    let len = file.len();
+    let end = HEADER_LEN.checked_add(header.length as usize);
+    let mut body = end
+        .and_then(|end| file.get_mut(HEADER_LEN..end))
+        .ok_or(Error::Eof {
+            what: "The file ends",
+            at: len,
+            inside: "the ROM's blocks",
+        })?;
+    let mut parts = Vec::new();
+    let mut at = HEADER_LEN;
+    while !body.is_empty() {
+        if body.len() < HEADER_LEN {
+            return Err(Error::Eof {
+                what: "The ROM's blocks end",
+                at: HEADER_LEN + header.length as usize,
+                inside: "a block header",
+            });
+        }
+        header.crypto.decrypt(&mut body[..HEADER_LEN], 0)?;
+        let h = BlockHeader::parse(body, at)?;
+        let total = h.total as usize;
+        if total < HEADER_LEN || total > body.len() || h.length as usize > total - HEADER_LEN {
+            return Err(Error::BlockLayout {
+                name: h.name,
+                length: h.length,
+                total: h.total,
+            });
+        }
+        if header.crypto == Crypto::Aes && !total.is_multiple_of(16) {
+            return Err(Error::Unaligned {
+                name: h.name,
+                total: h.total,
+            });
+        }
+        let (block, rest) = body.split_at_mut(total);
+        let block = &mut block[HEADER_LEN..];
+        let len = h.length as usize;
+        let mut digest = h.checksum.digest();
+        for (i, chunk) in block.chunks_mut(TICK).enumerate() {
+            let at = i * TICK;
+            header.crypto.decrypt(chunk, HEADER_LEN + at)?;
+            digest.update(&chunk[..len.saturating_sub(at).min(chunk.len())]);
+            tick();
+        }
+        let (data, padding) = block.split_at_mut(len);
+        let computed = digest.finalize();
+        if computed != h.verify {
+            return Err(Error::DataChecksum {
+                name: h.name,
+                stored: h.verify,
+                computed,
+            });
+        }
+        parts.push(Part {
+            header: h,
+            data,
+            padding,
+        });
+        at += total;
+        body = rest;
+    }
+    if header.blocks as usize != parts.len() {
+        return Err(Error::BlockCount {
+            declared: header.blocks,
+            found: parts.len(),
+        });
+    }
+    Ok((header, parts))
 }
 
 /// Whether the block header at `at` ends a ROM that stock's updater passes
