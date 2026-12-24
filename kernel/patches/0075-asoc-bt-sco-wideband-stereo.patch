@@ -1,0 +1,24 @@
+ASoC: bt-sco: allow two channels on the wideband DAI
+
+The RK3308's I2S controller has no mono format.  A card whose controller is
+mono stays mono.
+
+--- a/sound/soc/codecs/bt-sco.c
++++ b/sound/soc/codecs/bt-sco.c
+@@ -53,14 +53,14 @@ static struct snd_soc_dai_driver bt_sco_dai[] = {
+ 		.playback = {
+ 			.stream_name = "WB Playback",
+ 			.channels_min = 1,
+-			.channels_max = 1,
++			.channels_max = 2,
+ 			.rates = SNDRV_PCM_RATE_8000 | SNDRV_PCM_RATE_16000,
+ 			.formats = SNDRV_PCM_FMTBIT_S16_LE,
+ 		},
+ 		.capture = {
+ 			 .stream_name = "WB Capture",
+ 			.channels_min = 1,
+-			.channels_max = 1,
++			.channels_max = 2,
+ 			.rates = SNDRV_PCM_RATE_8000 | SNDRV_PCM_RATE_16000,
+ 			.formats = SNDRV_PCM_FMTBIT_S16_LE,
+ 		},

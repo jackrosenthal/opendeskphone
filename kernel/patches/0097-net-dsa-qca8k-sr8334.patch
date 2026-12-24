@@ -1,0 +1,494 @@
+net: dsa: qca8k: support the SR8334
+
+The SR8334 is a switch of some Yealink T5x phones.  The registers are mostly
+the QCA8K's, but each PHY has an MDIO master, and frames have a tag at the end.
+
+--- a/Documentation/devicetree/bindings/net/dsa/qca8k.yaml
++++ b/Documentation/devicetree/bindings/net/dsa/qca8k.yaml
+@@ -29,11 +29,15 @@ properties:
+           - qca,qca8328
+           - qca,qca8334
+           - qca,qca8337
++          - yealink,sr8334
+     description: |
+       qca,qca8328: referenced as AR8328(N)-AK1(A/B) QFN 176 pin package
+       qca,qca8327: referenced as AR8327(N)-AL1A DR-QFN 148 pin package
+       qca,qca8334: referenced as QCA8334-AL3C QFN 88 pin package
+       qca,qca8337: referenced as QCA8337N-AL3(B/C) DR-QFN 148 pin package
++      yealink,sr8334: marked SR8334 by the firmware of the Yealink T5x phones,
++        which is the only known user.  The vendor of the chip is unknown.  Port
++        n has the PHY at address n, and port 0 supports only RMII.
+ 
+   reg:
+     maxItems: 1
+--- a/drivers/net/dsa/qca/Kconfig
++++ b/drivers/net/dsa/qca/Kconfig
+@@ -12,10 +12,11 @@
+ config NET_DSA_QCA8K
+ 	tristate "Qualcomm Atheros QCA8K Ethernet switch family support"
+ 	select NET_DSA_TAG_QCA
++	select NET_DSA_TAG_SR8334
+ 	select REGMAP
+ 	help
+ 	  This enables support for the Qualcomm Atheros QCA8K Ethernet
+-	  switch chips.
++	  switch chips, and for the SR8334, whose registers are alike.
+ 
+ config NET_DSA_QCA8K_LEDS_SUPPORT
+ 	bool "Qualcomm Atheros QCA8K Ethernet switch family LEDs support"
+--- a/drivers/net/dsa/qca/qca8k-8xxx.c
++++ b/drivers/net/dsa/qca/qca8k-8xxx.c
+@@ -2061,6 +2061,345 @@ static const struct dsa_switch_ops qca8k_switch_ops = {
+ 	.connect_tag_protocol	= qca8k_connect_tag_protocol,
+ };
+ 
++/* The SR8334 has the register access, the port lookup, the VLAN, and the MIB
++ * registers of the QCA8K, but port n has the PHY at address n, each PHY has an
++ * MDIO master, and frames to and from the CPU have a tag at the end.  No
++ * datasheet is public.  The functions below write only registers that the stock
++ * driver of the Yealink T5x phones writes.
++ */
++#define SR8334_NUM_PORTS			4
++
++#define SR8334_PHY_ID				0x03929010
++#define SR8334_PHY_ID_MASK			0x0ffffff0
++
++#define SR8334_PORT0_PAD_RMII			0x60000b00
++
++/* Tag every frame to the CPU, and accept frames without a tag from the CPU */
++#define SR8334_PORT_HDR_CTRL			(FIELD_PREP(QCA8K_PORT_HDR_CTRL_TX_MASK, \
++							    QCA8K_PORT_HDR_CTRL_ALL) | \
++						 FIELD_PREP(QCA8K_PORT_HDR_CTRL_RX_MASK, \
++							    QCA8K_PORT_HDR_CTRL_MGMT))
++
++#define SR8334_PORT_VID				0xfff
++
++#define SR8334_MDIO_MASTER_CTRL(_phy)		(0x600b4 | (_phy) << 8)
++#define   SR8334_MDIO_MASTER_DATA_MASK		GENMASK(31, 16)
++#define   SR8334_MDIO_MASTER_REG_ADDR_MASK	GENMASK(10, 6)
++#define   SR8334_MDIO_MASTER_READ		0xc
++#define   SR8334_MDIO_MASTER_WRITE		0xa
++#define   SR8334_MDIO_MASTER_BUSY		BIT(0)
++#define SR8334_NUM_PHYS				8
++
++static int
++sr8334_mdio_busy_wait(struct mii_bus *bus, int phy_id, u32 regnum)
++{
++	u32 val;
++	int ret, ret1;
++
++	ret = read_poll_timeout(qca8k_mii_read_lo, ret1,
++				ret1 < 0 || !(val & SR8334_MDIO_MASTER_BUSY), 0,
++				QCA8K_BUSY_WAIT_TIMEOUT * USEC_PER_MSEC, false,
++				bus, phy_id, regnum, &val);
++
++	return ret1 < 0 ? ret1 : ret;
++}
++
++static int
++sr8334_mdio_command(struct qca8k_priv *priv, int phy, u32 command, u32 *result)
++{
++	struct mii_bus *bus = priv->bus;
++	u16 r1, r2, page;
++	int ret;
++
++	qca8k_split_addr(SR8334_MDIO_MASTER_CTRL(phy), &r1, &r2, &page);
++
++	mutex_lock_nested(&bus->mdio_lock, MDIO_MUTEX_NESTED);
++
++	ret = qca8k_set_page(priv, page);
++	if (ret)
++		goto exit;
++
++	ret = sr8334_mdio_busy_wait(bus, 0x10 | r2, r1);
++	if (ret)
++		goto exit;
++
++	qca8k_mii_write32(bus, 0x10 | r2, r1, command);
++
++	if (result) {
++		ret = sr8334_mdio_busy_wait(bus, 0x10 | r2, r1);
++		if (ret)
++			goto exit;
++
++		ret = qca8k_mii_read32(bus, 0x10 | r2, r1, result);
++	}
++
++exit:
++	mutex_unlock(&bus->mdio_lock);
++
++	return ret;
++}
++
++static int
++sr8334_mdio_write(struct mii_bus *user_bus, int phy, int regnum, u16 data)
++{
++	if (phy >= SR8334_NUM_PHYS)
++		return -ENODEV;
++
++	return sr8334_mdio_command(user_bus->priv, phy,
++				   FIELD_PREP(SR8334_MDIO_MASTER_DATA_MASK, data) |
++				   FIELD_PREP(SR8334_MDIO_MASTER_REG_ADDR_MASK, regnum) |
++				   SR8334_MDIO_MASTER_WRITE, NULL);
++}
++
++static int
++sr8334_mdio_read(struct mii_bus *user_bus, int phy, int regnum)
++{
++	u32 val;
++	int ret;
++
++	if (phy >= SR8334_NUM_PHYS)
++		return -ENODEV;
++
++	ret = sr8334_mdio_command(user_bus->priv, phy,
++				  FIELD_PREP(SR8334_MDIO_MASTER_REG_ADDR_MASK, regnum) |
++				  SR8334_MDIO_MASTER_READ, &val);
++	if (ret)
++		return ret;
++
++	return FIELD_GET(SR8334_MDIO_MASTER_DATA_MASK, val);
++}
++
++/* From the stock driver: disable EEE, and set a register on an extended page.
++ * The stock driver leaves the page selected.
++ */
++static int sr8334_phy_fixup(struct mii_bus *bus, int phy)
++{
++	static const struct {
++		u8 reg;
++		u16 val;
++	} fixup[] = {
++		{ MII_MMD_CTRL, MDIO_MMD_AN },
++		{ MII_MMD_DATA, MDIO_AN_EEE_ADV },
++		{ MII_MMD_CTRL, MII_MMD_CTRL_NOINCR | MDIO_MMD_AN },
++		{ MII_MMD_DATA, 0 },
++		{ 0x1f, 0x0007 },
++		{ 0x1e, 0x0078 },
++		{ 0x15, 0xa304 },
++	};
++	int i, ret;
++
++	for (i = 0; i < ARRAY_SIZE(fixup); i++) {
++		ret = sr8334_mdio_write(bus, phy, fixup[i].reg, fixup[i].val);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
++static int sr8334_mdio_register(struct qca8k_priv *priv)
++{
++	struct dsa_switch *ds = priv->ds;
++	struct device *dev = ds->dev;
++	struct device_node *mdio;
++	struct mii_bus *bus;
++	struct dsa_port *dp;
++	int ret;
++
++	bus = devm_mdiobus_alloc(dev);
++	if (!bus)
++		return -ENOMEM;
++
++	bus->priv = priv;
++	bus->name = "sr8334 user mii";
++	bus->read = sr8334_mdio_read;
++	bus->write = sr8334_mdio_write;
++	bus->parent = dev;
++	snprintf(bus->id, MII_BUS_ID_SIZE, "sr8334-%d.%d", ds->dst->index, ds->index);
++	priv->internal_mdio_bus = bus;
++
++	dsa_switch_for_each_user_port(dp, ds) {
++		ret = sr8334_phy_fixup(bus, dp->index);
++		if (ret)
++			return ret;
++	}
++
++	mdio = of_get_child_by_name(dev->of_node, "mdio");
++	if (!mdio)
++		return -ENODEV;
++
++	ret = devm_of_mdiobus_register(dev, bus, mdio);
++	of_node_put(mdio);
++
++	return ret;
++}
++
++static int sr8334_load_vlan(struct qca8k_priv *priv, u16 vid)
++{
++	struct dsa_port *dp;
++	u32 val;
++	int ret;
++
++	ret = regmap_read_poll_timeout(priv->regmap, QCA8K_REG_VTU_FUNC1, val,
++				       !(val & QCA8K_VTU_FUNC1_BUSY), 0,
++				       QCA8K_BUSY_WAIT_TIMEOUT * USEC_PER_MSEC);
++	if (ret)
++		return ret;
++
++	val = QCA8K_VTU_FUNC0_VALID | QCA8K_VTU_FUNC0_IVL_EN;
++	dsa_switch_for_each_available_port(dp, priv->ds)
++		val |= QCA8K_VTU_FUNC0_EG_MODE_PORT_UNTAG(dp->index);
++
++	ret = qca8k_write(priv, QCA8K_REG_VTU_FUNC0, val);
++	if (ret)
++		return ret;
++
++	return qca8k_write(priv, QCA8K_REG_VTU_FUNC1,
++			   QCA8K_VTU_FUNC1_BUSY |
++			   FIELD_PREP(QCA8K_VTU_FUNC1_VID_MASK, vid) |
++			   QCA8K_VLAN_LOAD);
++}
++
++static int sr8334_setup(struct dsa_switch *ds)
++{
++	struct qca8k_priv *priv = ds->priv;
++	struct dsa_port *dp;
++	u32 members;
++	int ret;
++
++	if (!dsa_is_cpu_port(ds, 0)) {
++		dev_err(priv->dev, "port 0 is not the CPU port\n");
++		return -EINVAL;
++	}
++
++	ret = qca8k_write(priv, QCA8K_REG_PORT0_PAD_CTRL, SR8334_PORT0_PAD_RMII);
++	if (ret)
++		return ret;
++
++	ret = qca8k_write(priv, QCA8K_REG_PORT_HDR_CTRL(0), SR8334_PORT_HDR_CTRL);
++	if (ret)
++		return ret;
++
++	ret = qca8k_write(priv, QCA8K_REG_MODULE_EN, QCA8K_MODULE_EN_MIB);
++	if (ret)
++		return ret;
++
++	ret = sr8334_mdio_register(priv);
++	if (ret)
++		return ret;
++
++	ret = sr8334_load_vlan(priv, SR8334_PORT_VID);
++	if (ret)
++		return ret;
++
++	dsa_switch_for_each_available_port(dp, ds) {
++		ret = qca8k_rmw(priv, QCA8K_REG_PORT_VLAN_CTRL0(dp->index),
++				QCA8K_PORT_VLAN_CVID_MASK,
++				QCA8K_PORT_VLAN_CVID(SR8334_PORT_VID));
++		if (ret)
++			return ret;
++
++		/* User ports reach only the CPU port.  Learning is off, so that
++		 * a frame for a station on the other user port reaches the CPU
++		 * port too.
++		 */
++		members = dsa_port_is_cpu(dp) ? dsa_user_ports(ds) : BIT(0);
++		ret = qca8k_rmw(priv, QCA8K_PORT_LOOKUP_CTRL(dp->index),
++				QCA8K_PORT_LOOKUP_MEMBER |
++				QCA8K_PORT_LOOKUP_VLAN_MODE_MASK |
++				QCA8K_PORT_LOOKUP_LEARN,
++				members | QCA8K_PORT_LOOKUP_VLAN_MODE_NONE);
++		if (ret)
++			return ret;
++	}
++
++	ds->configure_vlan_while_not_filtering = false;
++
++	return 0;
++}
++
++static enum dsa_tag_protocol
++sr8334_get_tag_protocol(struct dsa_switch *ds, int port,
++			enum dsa_tag_protocol mp)
++{
++	return DSA_TAG_PROTO_SR8334;
++}
++
++static void sr8334_phylink_get_caps(struct dsa_switch *ds, int port,
++				    struct phylink_config *config)
++{
++	if (port == 0) {
++		__set_bit(PHY_INTERFACE_MODE_RMII,
++			  config->supported_interfaces);
++		config->mac_capabilities = MAC_SYM_PAUSE | MAC_100FD;
++		return;
++	}
++
++	__set_bit(PHY_INTERFACE_MODE_INTERNAL, config->supported_interfaces);
++	config->mac_capabilities = MAC_ASYM_PAUSE | MAC_SYM_PAUSE |
++		MAC_10 | MAC_100 | MAC_1000FD;
++}
++
++/* The MACs follow the PHYs without help */
++static void sr8334_phylink_mac_config(struct phylink_config *config,
++				      unsigned int mode,
++				      const struct phylink_link_state *state)
++{
++}
++
++static void sr8334_phylink_mac_link_down(struct phylink_config *config,
++					 unsigned int mode,
++					 phy_interface_t interface)
++{
++}
++
++static void sr8334_phylink_mac_link_up(struct phylink_config *config,
++				       struct phy_device *phydev,
++				       unsigned int mode,
++				       phy_interface_t interface, int speed,
++				       int duplex, bool tx_pause, bool rx_pause)
++{
++}
++
++static const struct phylink_mac_ops sr8334_phylink_mac_ops = {
++	.mac_config	= sr8334_phylink_mac_config,
++	.mac_link_down	= sr8334_phylink_mac_link_down,
++	.mac_link_up	= sr8334_phylink_mac_link_up,
++};
++
++static const struct dsa_switch_ops sr8334_switch_ops = {
++	.get_tag_protocol	= sr8334_get_tag_protocol,
++	.setup			= sr8334_setup,
++	.get_strings		= qca8k_get_strings,
++	.get_ethtool_stats	= qca8k_get_ethtool_stats,
++	.get_sset_count		= qca8k_get_sset_count,
++	.phylink_get_caps	= sr8334_phylink_get_caps,
++};
++
++/* A board may have one of several switches at the same MDIO addresses.  Look
++ * at a PHY, which every one of them has at address 1, because selecting a
++ * register page would confuse the driver of another switch.
++ */
++static int sr8334_detect(struct qca8k_priv *priv)
++{
++	int id1, id2, ret;
++
++	/* The PHYs may need 100 ms after a reset */
++	ret = read_poll_timeout(mdiobus_read, id1,
++				id1 < 0 || (id1 && id1 != 0xffff),
++				10 * USEC_PER_MSEC, 100 * USEC_PER_MSEC, false,
++				priv->bus, 1, MII_PHYSID1);
++	if (ret || id1 < 0)
++		return -ENODEV;
++
++	id2 = mdiobus_read(priv->bus, 1, MII_PHYSID2);
++	if (id2 < 0 ||
++	    ((id1 << 16 | id2) & SR8334_PHY_ID_MASK) != SR8334_PHY_ID)
++		return -ENODEV;
++
++	return 0;
++}
++
+ static int
+ qca8k_sw_probe(struct mdio_device *mdiodev)
+ {
+@@ -2102,7 +2441,10 @@ qca8k_sw_probe(struct mdio_device *mdiodev)
+ 	priv->mdio_cache.page = 0xffff;
+ 
+ 	/* Check the detected switch id */
+-	ret = qca8k_read_switch_id(priv);
++	if (priv->info && priv->info->is_sr8334)
++		ret = sr8334_detect(priv);
++	else
++		ret = qca8k_read_switch_id(priv);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -2121,6 +2463,11 @@ qca8k_sw_probe(struct mdio_device *mdiodev)
+ 	priv->ds->priv = priv;
+ 	priv->ds->ops = &qca8k_switch_ops;
+ 	priv->ds->phylink_mac_ops = &qca8k_phylink_mac_ops;
++	if (priv->info->is_sr8334) {
++		priv->ds->num_ports = SR8334_NUM_PORTS;
++		priv->ds->ops = &sr8334_switch_ops;
++		priv->ds->phylink_mac_ops = &sr8334_phylink_mac_ops;
++	}
+ 	mutex_init(&priv->reg_mutex);
+ 	dev_set_drvdata(&mdiodev->dev, priv);
+ 
+@@ -2136,8 +2483,9 @@ qca8k_sw_remove(struct mdio_device *mdiodev)
+ 	if (!priv)
+ 		return;
+ 
+-	for (i = 0; i < QCA8K_NUM_PORTS; i++)
+-		qca8k_port_set_status(priv, i, 0);
++	if (!priv->info->is_sr8334)
++		for (i = 0; i < QCA8K_NUM_PORTS; i++)
++			qca8k_port_set_status(priv, i, 0);
+ 
+ 	dsa_unregister_switch(priv->ds);
+ }
+@@ -2216,11 +2564,17 @@ static const struct qca8k_match_data qca833x = {
+ 	.ops = &qca8xxx_ops,
+ };
+ 
++static const struct qca8k_match_data sr8334 = {
++	.is_sr8334 = true,
++	.mib_count = QCA8K_QCA832X_MIB_COUNT,
++};
++
+ static const struct of_device_id qca8k_of_match[] = {
+ 	{ .compatible = "qca,qca8327", .data = &qca8327 },
+ 	{ .compatible = "qca,qca8328", .data = &qca8328 },
+ 	{ .compatible = "qca,qca8334", .data = &qca833x },
+ 	{ .compatible = "qca,qca8337", .data = &qca833x },
++	{ .compatible = "yealink,sr8334", .data = &sr8334 },
+ 	{ /* sentinel */ },
+ };
+ 
+--- a/drivers/net/dsa/qca/qca8k.h
++++ b/drivers/net/dsa/qca/qca8k.h
+@@ -382,6 +382,7 @@ struct qca8k_info_ops {
+ 
+ struct qca8k_match_data {
+ 	u8 id;
++	bool is_sr8334;
+ 	bool reduced_package;
+ 	u8 mib_count;
+ 	const struct qca8k_info_ops *ops;
+--- a/include/net/dsa.h
++++ b/include/net/dsa.h
+@@ -61,6 +61,7 @@ struct tc_action;
+ #define DSA_TAG_PROTO_NETC_VALUE		33
+ #define DSA_TAG_PROTO_KSZ8463_VALUE		34
+ #define DSA_TAG_PROTO_MT7628_VALUE		35
++#define DSA_TAG_PROTO_SR8334_VALUE		36
+ 
+ enum dsa_tag_protocol {
+ 	DSA_TAG_PROTO_NONE		= DSA_TAG_PROTO_NONE_VALUE,
+@@ -99,6 +100,7 @@ enum dsa_tag_protocol {
+ 	DSA_TAG_PROTO_NETC		= DSA_TAG_PROTO_NETC_VALUE,
+ 	DSA_TAG_PROTO_KSZ8463		= DSA_TAG_PROTO_KSZ8463_VALUE,
+ 	DSA_TAG_PROTO_MT7628		= DSA_TAG_PROTO_MT7628_VALUE,
++	DSA_TAG_PROTO_SR8334		= DSA_TAG_PROTO_SR8334_VALUE,
+ };
+ 
+ struct dsa_switch;
+--- a/net/dsa/Kconfig
++++ b/net/dsa/Kconfig
+@@ -203,6 +203,13 @@ config NET_DSA_TAG_SJA1105
+ 	  is only for link-local traffic) as well as non-native tagging (based
+ 	  on a custom 802.1Q VLAN header) are available.
+ 
++config NET_DSA_TAG_SR8334
++	tristate "Tag driver for SR8334 switches"
++	help
++	  Say Y or M if you want to enable support for tagging frames for the
++	  SR8334 switch of some Yealink T5x phones, which uses a 4 byte tag at
++	  the end of the frame.
++
+ config NET_DSA_TAG_TRAILER
+ 	tristate "Tag driver for switches using a trailer tag"
+ 	help
+--- a/net/dsa/Makefile
++++ b/net/dsa/Makefile
+@@ -40,6 +40,7 @@ obj-$(CONFIG_NET_DSA_TAG_RTL4_A) += tag_rtl4_a.o
+ obj-$(CONFIG_NET_DSA_TAG_RTL8_4) += tag_rtl8_4.o
+ obj-$(CONFIG_NET_DSA_TAG_RZN1_A5PSW) += tag_rzn1_a5psw.o
+ obj-$(CONFIG_NET_DSA_TAG_SJA1105) += tag_sja1105.o
++obj-$(CONFIG_NET_DSA_TAG_SR8334) += tag_sr8334.o
+ obj-$(CONFIG_NET_DSA_TAG_TRAILER) += tag_trailer.o
+ obj-$(CONFIG_NET_DSA_TAG_VSC73XX_8021Q) += tag_vsc73xx_8021q.o
+ obj-$(CONFIG_NET_DSA_TAG_XRS700X) += tag_xrs700x.o

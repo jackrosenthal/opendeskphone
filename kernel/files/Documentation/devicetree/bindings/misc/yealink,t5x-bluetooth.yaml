@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/misc/yealink,t5x-bluetooth.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Yealink T5x Bluetooth controller selection
+
+maintainers:
+  - Jack Rosenthal <jack@rosenth.al>
+
+description:
+  Units of one T5x model have different Wi-Fi and Bluetooth modules.  The
+  SDIO ID of the module's Wi-Fi function tells which Bluetooth controller is
+  on the UART.  The nodes of the controllers and of the UART are disabled, and
+  the operating system enables the UART and the matching controller.
+
+properties:
+  compatible:
+    const: yealink,t5x-bluetooth
+
+  yealink,radios:
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    description: The Bluetooth controller of each module
+    items:
+      items:
+        - description: SDIO vendor ID
+        - description: SDIO device ID
+        - description: phandle of the Bluetooth controller
+
+required:
+  - compatible
+  - yealink,radios
+
+additionalProperties: false
+
+examples:
+  - |
+    bluetooth {
+        compatible = "yealink,t5x-bluetooth";
+        yealink,radios = <0x0271 0x0701 &bt_qca9377>,
+                         <0x02d0 0xa804 &bt_bcm43013>;
+    };

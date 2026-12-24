@@ -1,0 +1,48 @@
+Bluetooth: hci_uart: keep call audio on the PCM pins
+
+The enhanced setup command names the data path of the audio, and the kernel
+names HCI.  The plain setup command leaves the audio where the controller is
+configured to have it.
+
+--- a/drivers/bluetooth/hci_bcm.c
++++ b/drivers/bluetooth/hci_bcm.c
+@@ -643,6 +643,10 @@
+ 
+ 		memcpy(&params, bcm->dev->i2s_int_params, sizeof(params));
+ 		btbcm_write_i2s_pcm_int_params(hu->hdev, &params);
++
++		/* The enhanced command would route the audio to HCI */
++		hci_set_quirk(hu->hdev,
++			      HCI_QUIRK_BROKEN_ENHANCED_SETUP_SYNC_CONN);
+ 	}
+ 
+ 	err = btbcm_finalize(hu->hdev, &fw_load_done, use_autobaud_mode);
+--- a/drivers/bluetooth/hci_h5.c
++++ b/drivers/bluetooth/hci_h5.c
+@@ -980,6 +980,8 @@
+ 		goto out_free;
+ 
+ 	btrtl_set_quirks(h5->hu->hdev, btrtl_dev);
++	/* The enhanced command would route the audio to HCI */
++	hci_set_quirk(h5->hu->hdev, HCI_QUIRK_BROKEN_ENHANCED_SETUP_SYNC_CONN);
+ 
+ out_free:
+ 	btrtl_free(btrtl_dev);
+--- a/drivers/bluetooth/hci_qca.c
++++ b/drivers/bluetooth/hci_qca.c
+@@ -2101,10 +2101,13 @@
+ 	}
+ 
+ 	/* Setup bdaddr */
+-	if (soc_type == QCA_ROME)
++	if (soc_type == QCA_ROME) {
+ 		hu->hdev->set_bdaddr = qca_set_bdaddr_rome;
+-	else
++		/* The enhanced command would route the audio to HCI */
++		hci_set_quirk(hdev, HCI_QUIRK_BROKEN_ENHANCED_SETUP_SYNC_CONN);
++	} else {
+ 		hu->hdev->set_bdaddr = qca_set_bdaddr;
++	}
+ 
+ 	if (qcadev && qcadev->support_hfp_hw_offload)
+ 		qca_configure_hfp_offload(hdev);

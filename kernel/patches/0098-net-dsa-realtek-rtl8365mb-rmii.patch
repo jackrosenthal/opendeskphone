@@ -1,0 +1,450 @@
+net: dsa: realtek: rtl8365mb: support RMII and more chips
+
+Support RMII in either role on the external interface, and the chip IDs of the
+RTL8367C and RTL8364B families that Yealink's T5x firmware accepts.  The driver
+leaves an MDIO bus with a Qualcomm Atheros switch or an SR8334 alone, so a
+device tree can list several switches.
+
+--- a/Documentation/devicetree/bindings/net/dsa/realtek.yaml
++++ b/Documentation/devicetree/bindings/net/dsa/realtek.yaml
+@@ -118,12 +118,10 @@ then:
+     required:
+       - mdc-gpios
+       - mdio-gpios
+-      - mdio
+ 
+   properties:
+     mdc-gpios: false
+     mdio-gpios: false
+-    mdio: false
+ 
+ else:
+   required:
+--- a/drivers/net/dsa/realtek/realtek-mdio.c
++++ b/drivers/net/dsa/realtek/realtek-mdio.c
+@@ -106,6 +106,29 @@ static const struct realtek_interface_info realtek_mdio_info = {
+ 	.reg_write = realtek_mdio_write,
+ };
+ 
++/* A board may have one of several switches at the same MDIO addresses.  The
++ * chip ID is behind writes that would change a PHY of another switch, so look
++ * for such a PHY first.  What a Realtek switch answers here is not known, so
++ * the check rejects only the PHYs of Qualcomm Atheros switches and the SR8334.
++ */
++static bool realtek_mdio_is_other_switch(struct mdio_device *mdiodev)
++{
++	int addr, id1, id2;
++
++	for (addr = mdiodev->addr; addr < mdiodev->addr + 2; addr++) {
++		id1 = mdiobus_read(mdiodev->bus, addr, MII_PHYSID1);
++		id2 = mdiobus_read(mdiodev->bus, addr, MII_PHYSID2);
++		if (id1 < 0 || id2 < 0)
++			continue;
++
++		if ((id1 == 0x004d && (id2 & 0xff00) == 0xd000) ||
++		    ((id1 & 0x0fff) == 0x0392 && (id2 & 0xfff0) == 0x9010))
++			return true;
++	}
++
++	return false;
++}
++
+ /**
+  * realtek_mdio_probe() - Probe a platform device for an MDIO-connected switch
+  * @mdiodev: mdio_device to probe on.
+@@ -124,6 +147,10 @@ int realtek_mdio_probe(struct mdio_device *mdiodev)
+ 	struct realtek_priv *priv;
+ 	int ret;
+ 
++	if (mdiodev->addr + 1 < PHY_MAX_ADDR &&
++	    realtek_mdio_is_other_switch(mdiodev))
++		return -ENODEV;
++
+ 	priv = rtl83xx_probe(dev, &realtek_mdio_info);
+ 	if (IS_ERR(priv))
+ 		return PTR_ERR(priv);
+--- a/drivers/net/dsa/realtek/rtl8365mb_main.c
++++ b/drivers/net/dsa/realtek/rtl8365mb_main.c
+@@ -40,8 +40,8 @@
+  * driver has only been tested with a fixed-link, but in principle it should not
+  * matter.
+  *
+- * NOTE: Currently, only the RGMII, SGMII and HSGMII interfaces are implemented
+- * in this driver.
++ * NOTE: Currently, only the RMII, RGMII, SGMII and HSGMII interfaces are
++ * implemented in this driver.
+  *
+  * The interrupt line is asserted on link UP/DOWN events. The driver creates a
+  * custom irqchip to handle this interrupt and demultiplex the events by reading
+@@ -201,6 +201,16 @@
+ 
+ /* The PHY OCP addresses of PHY registers 0~31 start here */
+ #define RTL8365MB_PHY_OCP_ADDR_PHYREG_BASE		0xA400
++#define RTL8365MB_PHY_OCP_SRAM_ADDR			0xA436
++#define RTL8365MB_PHY_OCP_SRAM_DATA			0xA438
++
++/* On the RTL8364B family, the vendor driver sets HOLD and waits for ACK before
++ * a change of the external interface, and clears HOLD when the link is forced.
++ */
++#define RTL8364B_EXT_HOLD_REG			0x137C
++#define   RTL8364B_EXT_HOLD_MASK		BIT(12)
++#define RTL8364B_EXT_HOLD_ACK_REG		0x1D9D
++#define   RTL8364B_EXT_HOLD_ACK_MASK		BIT(6)
+ 
+ /* External interface port mode values - used in DIGITAL_INTERFACE_SELECT */
+ #define RTL8365MB_EXT_PORT_MODE_DISABLE		0
+@@ -292,6 +302,7 @@
+ #define RTL8365MB_SDS_REG_NWAY			0x0002
+ #define   RTL8365MB_SDS_NWAY_EN_MASK		0x0200
+ #define   RTL8365MB_SDS_NWAY_RESTART_MASK	0x0100
++#define RTL8365MB_SDS_REG(_page, _reg)		((_page) << 5 | (_reg))
+ #define RTL8365MB_SDS_REG_RESET			0x0003
+ #define   RTL8365MB_SDS_RESET_DEASSERT		0x7106
+ #define RTL8365MB_SDS_REG_LINK_STATUS		0x003d
+@@ -695,6 +706,8 @@ struct rtl8365mb_extint {
+  * @extints: available external interfaces
+  * @jam_table: chip-specific initialization jam table
+  * @jam_size: size of the chip's jam table
++ * @init: chip-specific initialization beyond the jam table, or NULL
++ * @ext_hold: hold the external interface during changes
+  *
+  * These data are specific to a given chip in the family of switches supported
+  * by this driver. When adding support for another chip in the family, a new
+@@ -707,10 +720,37 @@ struct rtl8365mb_chip_info {
+ 	const struct rtl8365mb_extint extints[RTL8365MB_MAX_NUM_EXTINTS];
+ 	const struct rtl8365mb_jam_tbl_entry *jam_table;
+ 	size_t jam_size;
++	int (*init)(struct realtek_priv *priv);
++	bool ext_hold;
+ };
+ 
++/* Matches every silicon revision */
++#define RTL8365MB_CHIP_VER_ANY		U32_MAX
++
++static int rtl8364b_init(struct realtek_priv *priv);
++
+ /* Chip info for each supported switch in the family */
+ #define PHY_INTF(_mode) (RTL8365MB_PHY_INTERFACE_MODE_ ## _mode)
++
++/* For chips that only the ID table of the vendor driver names */
++#define RTL8365MB_CHIP_INFO_ANY(_name, _id, ...)			\
++	{								\
++		.name = _name,						\
++		.chip_id = _id,						\
++		.chip_ver = RTL8365MB_CHIP_VER_ANY,			\
++		.extints = {						\
++			{ 6, 1, PHY_INTF(MII) | PHY_INTF(TMII) |	\
++				PHY_INTF(RMII) | PHY_INTF(RGMII) },	\
++		},							\
++		__VA_ARGS__						\
++	}
++
++#define RTL8365MB_CHIP_INFO_ANY_VC(_name, _id)				\
++	RTL8365MB_CHIP_INFO_ANY(_name, _id,				\
++		.jam_table = rtl8365mb_init_jam_8365mb_vc,		\
++		.jam_size = ARRAY_SIZE(rtl8365mb_init_jam_8365mb_vc))
++
++/* The first match counts, so exact versions come before any version */
+ static const struct rtl8365mb_chip_info rtl8365mb_chip_infos[] = {
+ 	{
+ 		.name = "RTL8365MB-VC",
+@@ -774,6 +814,13 @@ static const struct rtl8365mb_chip_info rtl8365mb_chip_infos[] = {
+ 		.jam_table = rtl8365mb_init_jam_8365mb_vc,
+ 		.jam_size = ARRAY_SIZE(rtl8365mb_init_jam_8365mb_vc),
+ 	},
++	RTL8365MB_CHIP_INFO_ANY_VC("RTL8367C family", 0x6367),
++	RTL8365MB_CHIP_INFO_ANY_VC("RTL8367C family", 0x0276),
++	RTL8365MB_CHIP_INFO_ANY_VC("RTL8367C family", 0x0597),
++	RTL8365MB_CHIP_INFO_ANY("RTL8364B family", 0x6511, .init = rtl8364b_init,
++				.ext_hold = true),
++	RTL8365MB_CHIP_INFO_ANY("RTL8364B family", 0x0801, .init = rtl8364b_init,
++				.ext_hold = true),
+ };
+ 
+ enum rtl8365mb_stp_state {
+@@ -1171,6 +1218,75 @@ static int rtl8365mb_ext_config_rgmii(struct realtek_priv *priv, int port,
+ 	return 0;
+ }
+ 
++static int rtl8364b_ext_hold(struct realtek_priv *priv)
++{
++	u32 val;
++	int ret;
++
++	ret = regmap_set_bits(priv->map, RTL8364B_EXT_HOLD_REG,
++			      RTL8364B_EXT_HOLD_MASK);
++	if (ret)
++		return ret;
++
++	ret = regmap_read_poll_timeout(priv->map, RTL8364B_EXT_HOLD_ACK_REG, val,
++				       val & RTL8364B_EXT_HOLD_ACK_MASK, 100,
++				       100000);
++	if (ret)
++		return ret;
++
++	ret = regmap_clear_bits(priv->map, 0x1d3d, BIT(10));
++	if (ret)
++		return ret;
++
++	return regmap_clear_bits(priv->map, 0x1d41, BIT(5) | BIT(7));
++}
++
++static int rtl8365mb_ext_config_rmii(struct realtek_priv *priv, int port,
++				     phy_interface_t interface)
++{
++	const struct rtl8365mb_extint *extint =
++		rtl8365mb_get_port_extint(priv, port);
++	struct rtl8365mb *mb = priv->chip_data;
++	u32 mode;
++	int ret;
++
++	if (!extint)
++		return -ENODEV;
++
++	if (mb->chip_info->ext_hold) {
++		ret = rtl8364b_ext_hold(priv);
++		if (ret)
++			return ret;
++	}
++
++	/* Take the port away from the SerDes, and end the line rate bypass,
++	 * which is for TMII.
++	 */
++	if (extint->id == RTL8365MB_SDS_EXT_INTERFACE_ID) {
++		ret = regmap_update_bits(priv->map, RTL8365MB_BYPASS_LINE_RATE_REG,
++					 RTL8365MB_SDS_BYPASS_LINE_RATE_MASK, 0);
++		if (ret)
++			return ret;
++
++		ret = regmap_update_bits(priv->map, RTL8365MB_SDS_MISC_REG,
++					 RTL8365MB_SDS_MISC_MAC8_SEL_SGMII_MASK |
++						 RTL8365MB_SDS_MISC_MAC8_SEL_HSGMII_MASK,
++					 0);
++		if (ret)
++			return ret;
++	}
++
++	mode = interface == PHY_INTERFACE_MODE_REVRMII ?
++		       RTL8365MB_EXT_PORT_MODE_RMII_PHY :
++		       RTL8365MB_EXT_PORT_MODE_RMII_MAC;
++
++	return regmap_update_bits(
++		priv->map, RTL8365MB_DIGITAL_INTERFACE_SELECT_REG(extint->id),
++		RTL8365MB_DIGITAL_INTERFACE_SELECT_MODE_MASK(extint->id),
++		mode << RTL8365MB_DIGITAL_INTERFACE_SELECT_MODE_OFFSET(
++				extint->id));
++}
++
+ static int rtl8365mb_sds_write(struct realtek_priv *priv, u16 addr, u16 data)
+ {
+ 	int ret;
+@@ -1430,6 +1546,12 @@ static int rtl8365mb_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
+ 	return rtl8365mb_sds_write(priv, RTL8365MB_SDS_REG_NWAY, val);
+ }
+ 
++static bool rtl8365mb_interface_is_rmii(phy_interface_t interface)
++{
++	return interface == PHY_INTERFACE_MODE_RMII ||
++	       interface == PHY_INTERFACE_MODE_REVRMII;
++}
++
+ static bool rtl8365mb_interface_is_serdes(phy_interface_t interface)
+ {
+ 	return interface == PHY_INTERFACE_MODE_SGMII ||
+@@ -1662,6 +1784,13 @@ static void rtl8365mb_phylink_get_caps(struct dsa_switch *ds, int port,
+ 	if (extint->supported_interfaces & RTL8365MB_PHY_INTERFACE_MODE_RGMII)
+ 		phy_interface_set_rgmii(config->supported_interfaces);
+ 
++	if (extint->supported_interfaces & RTL8365MB_PHY_INTERFACE_MODE_RMII) {
++		__set_bit(PHY_INTERFACE_MODE_RMII,
++			  config->supported_interfaces);
++		__set_bit(PHY_INTERFACE_MODE_REVRMII,
++			  config->supported_interfaces);
++	}
++
+ 	if (extint->supported_interfaces & RTL8365MB_PHY_INTERFACE_MODE_SGMII &&
+ 	    mb->sds_supported)
+ 		__set_bit(PHY_INTERFACE_MODE_SGMII,
+@@ -1714,15 +1843,22 @@ static void rtl8365mb_phylink_mac_config(struct phylink_config *config,
+ 		return;
+ 	}
+ 
++	if (rtl8365mb_interface_is_rmii(state->interface)) {
++		ret = rtl8365mb_ext_config_rmii(priv, port, state->interface);
++		if (ret)
++			dev_err(priv->dev,
++				"failed to configure RMII mode on port %d: %pe\n",
++				port, ERR_PTR(ret));
++		return;
++	}
++
+ 	/* SGMII and 2500base-x are handled by the SerDes PCS, configured
+ 	 * through the phylink_pcs ops, so nothing to do here for them.
+ 	 */
+ 	if (rtl8365mb_interface_is_serdes(state->interface))
+ 		return;
+ 
+-	/* TODO: Implement MII and RMII modes, which the RTL8365MB-VC also
+-	 * supports
+-	 */
++	/* TODO: Implement MII mode, which the RTL8365MB-VC also supports */
+ }
+ 
+ static void rtl8365mb_phylink_mac_link_down(struct phylink_config *config,
+@@ -1746,6 +1882,7 @@ static void rtl8365mb_phylink_mac_link_down(struct phylink_config *config,
+ 	 * forced state until the next pcs_link_up() reprograms it.
+ 	 */
+ 	if (phy_interface_mode_is_rgmii(interface) ||
++	    rtl8365mb_interface_is_rmii(interface) ||
+ 	    rtl8365mb_interface_is_serdes(interface)) {
+ 		ret = rtl8365mb_ext_config_forcemode(priv, port, false, 0, 0,
+ 						     false, false);
+@@ -1781,6 +1918,7 @@ static void rtl8365mb_phylink_mac_link_up(struct phylink_config *config,
+ 	 * is configured, for both RGMII and SerDes.
+ 	 */
+ 	if (phy_interface_mode_is_rgmii(interface) ||
++	    rtl8365mb_interface_is_rmii(interface) ||
+ 	    rtl8365mb_interface_is_serdes(interface)) {
+ 		ret = rtl8365mb_ext_config_forcemode(priv, port, true, speed,
+ 						     duplex, tx_pause,
+@@ -1792,6 +1930,17 @@ static void rtl8365mb_phylink_mac_link_up(struct phylink_config *config,
+ 			return;
+ 		}
+ 
++		if (mb->chip_info->ext_hold) {
++			ret = regmap_clear_bits(priv->map, RTL8364B_EXT_HOLD_REG,
++						RTL8364B_EXT_HOLD_MASK);
++			if (ret) {
++				dev_err(priv->dev,
++					"failed to release port %d: %pe\n",
++					port, ERR_PTR(ret));
++				return;
++			}
++		}
++
+ 		/* The SerDes has its own pause enables; program them from
+ 		 * the resolved pause modes, as the vendor driver does when
+ 		 * forcing the link on a SerDes external interface. These
+@@ -2960,6 +3109,73 @@ static int rtl8365mb_change_tag_protocol(struct dsa_switch *ds,
+ 	return rtl8365mb_cpu_config(priv);
+ }
+ 
++static int rtl8365mb_phy_sram_write(struct realtek_priv *priv, int phy,
++				    u16 addr, u16 data)
++{
++	int ret;
++
++	ret = rtl8365mb_phy_ocp_write(priv, phy, RTL8365MB_PHY_OCP_SRAM_ADDR, addr);
++	if (ret)
++		return ret;
++
++	return rtl8365mb_phy_ocp_write(priv, phy, RTL8365MB_PHY_OCP_SRAM_DATA, data);
++}
++
++/* The values are the vendor driver's.  These chips have PHYs 1 and 3 only. */
++static int rtl8364b_init(struct realtek_priv *priv)
++{
++	static const struct {
++		u16 reg;
++		u16 mask;
++		u16 val;
++	} regs[] = {
++		{ 0x0038, 0x0300, 0x0300 }, { 0x0078, 0x0300, 0x0300 },
++		{ 0x00d8, 0x0300, 0x0000 }, { 0x00f8, 0x0300, 0x0000 },
++		{ 0x1303, 0x0651, 0x0650 }, { 0x1304, 0x7700, 0x0700 },
++		{ 0x13f9, 0x01f8, 0x0000 }, { 0x13e2, 0x01ff, 0x0026 },
++	};
++	static const struct {
++		u16 reg;
++		u16 set;
++	} sds[] = {
++		{ RTL8365MB_SDS_REG(0, 4), BIT(2) },
++		{ RTL8365MB_SDS_REG(0, 1), BIT(5) },
++	};
++	static const u8 phys[] = { 1, 3 };
++	u16 val;
++	int ret;
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(regs); i++) {
++		ret = regmap_update_bits(priv->map, regs[i].reg, regs[i].mask,
++					 regs[i].val);
++		if (ret)
++			return ret;
++	}
++
++	for (i = 0; i < ARRAY_SIZE(sds); i++) {
++		ret = rtl8365mb_sds_read(priv, sds[i].reg, &val);
++		if (ret)
++			return ret;
++
++		ret = rtl8365mb_sds_write(priv, sds[i].reg, val | sds[i].set);
++		if (ret)
++			return ret;
++	}
++
++	for (i = 0; i < ARRAY_SIZE(phys); i++) {
++		ret = rtl8365mb_phy_sram_write(priv, phys[i], 0x8016, 0x0b00);
++		if (ret)
++			return ret;
++
++		ret = rtl8365mb_phy_sram_write(priv, phys[i], 0x83a7, 0x160c);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
+ static int rtl8365mb_switch_init(struct realtek_priv *priv)
+ {
+ 	struct rtl8365mb *mb = priv->chip_data;
+@@ -2979,6 +3195,12 @@ static int rtl8365mb_switch_init(struct realtek_priv *priv)
+ 		}
+ 	}
+ 
++	if (ci->init) {
++		ret = ci->init(priv);
++		if (ret)
++			return ret;
++	}
++
+ 	/* Common init jam */
+ 	for (i = 0; i < ARRAY_SIZE(rtl8365mb_init_jam_common); i++) {
+ 		ret = regmap_write(priv->map, rtl8365mb_init_jam_common[i].reg,
+@@ -3246,12 +3468,23 @@ static int rtl8365mb_get_chip_id_and_ver(struct regmap *map, u32 *id, u32 *ver)
+ static int rtl8365mb_detect(struct realtek_priv *priv)
+ {
+ 	struct rtl8365mb *mb = priv->chip_data;
++	unsigned long timeout;
+ 	u32 chip_id;
+ 	u32 chip_ver;
+ 	int ret;
+ 	int i;
+ 
+-	ret = rtl8365mb_get_chip_id_and_ver(priv->map, &chip_id, &chip_ver);
++	/* The ID may be unreadable for up to a second after a reset */
++	timeout = jiffies + HZ;
++	for (;;) {
++		ret = rtl8365mb_get_chip_id_and_ver(priv->map, &chip_id,
++						    &chip_ver);
++		if ((!ret && chip_id && chip_id != 0xffff) ||
++		    time_after(jiffies, timeout))
++			break;
++
++		msleep(20);
++	}
+ 	if (ret) {
+ 		dev_err(priv->dev, "failed to read chip id and version: %pe\n",
+ 			ERR_PTR(ret));
+@@ -3261,7 +3494,9 @@ static int rtl8365mb_detect(struct realtek_priv *priv)
+ 	for (i = 0; i < ARRAY_SIZE(rtl8365mb_chip_infos); i++) {
+ 		const struct rtl8365mb_chip_info *ci = &rtl8365mb_chip_infos[i];
+ 
+-		if (ci->chip_id == chip_id && ci->chip_ver == chip_ver) {
++		if (ci->chip_id == chip_id &&
++		    (ci->chip_ver == chip_ver ||
++		     ci->chip_ver == RTL8365MB_CHIP_VER_ANY)) {
+ 			mb->chip_info = ci;
+ 			break;
+ 		}

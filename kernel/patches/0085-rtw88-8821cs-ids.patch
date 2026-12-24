@@ -1,0 +1,48 @@
+wifi: rtw88: add SDIO IDs of the RTL8821C
+
+Realtek's vendor driver drives these IDs as the RTL8821C, the same as
+024c:c821.  Units of the Yealink T5x phones can have any of the four.
+
+--- a/drivers/net/wireless/realtek/rtw88/rtw8821cs.c
++++ b/drivers/net/wireless/realtek/rtw88/rtw8821cs.c
+@@ -10,11 +10,26 @@
+ #include "sdio.h"
+ 
+ static const struct sdio_device_id rtw_8821cs_id_table[] =  {
++	{
++		SDIO_DEVICE(SDIO_VENDOR_ID_REALTEK,
++			    SDIO_DEVICE_ID_REALTEK_RTW8733AS),
++		.driver_data = (kernel_ulong_t)&rtw8821c_hw_spec,
++	},
++	{
++		SDIO_DEVICE(SDIO_VENDOR_ID_REALTEK,
++			    SDIO_DEVICE_ID_REALTEK_RTW8821BS),
++		.driver_data = (kernel_ulong_t)&rtw8821c_hw_spec,
++	},
+ 	{
+ 		SDIO_DEVICE(SDIO_VENDOR_ID_REALTEK,
+ 			    SDIO_DEVICE_ID_REALTEK_RTW8821CS),
+ 		.driver_data = (kernel_ulong_t)&rtw8821c_hw_spec,
+ 	},
++	{
++		SDIO_DEVICE(SDIO_VENDOR_ID_REALTEK,
++			    SDIO_DEVICE_ID_REALTEK_RTW8821CSH),
++		.driver_data = (kernel_ulong_t)&rtw8821c_hw_spec,
++	},
+ 	{}
+ };
+ MODULE_DEVICE_TABLE(sdio, rtw_8821cs_id_table);
+--- a/include/linux/mmc/sdio_ids.h
++++ b/include/linux/mmc/sdio_ids.h
+@@ -125,9 +125,11 @@
+ #define SDIO_DEVICE_ID_NXP_IW61X		0x0205
+ 
+ #define SDIO_VENDOR_ID_REALTEK			0x024c
++#define SDIO_DEVICE_ID_REALTEK_RTW8733AS	0x8733
+ #define SDIO_DEVICE_ID_REALTEK_RTW8723BS	0xb723
+ #define SDIO_DEVICE_ID_REALTEK_RTW8821BS	0xb821
+ #define SDIO_DEVICE_ID_REALTEK_RTW8822BS	0xb822
++#define SDIO_DEVICE_ID_REALTEK_RTW8821CSH	0xc80c
+ #define SDIO_DEVICE_ID_REALTEK_RTW8821CS	0xc821
+ #define SDIO_DEVICE_ID_REALTEK_RTW8822CS	0xc822
+ #define SDIO_DEVICE_ID_REALTEK_RTW8723DS_2ANT	0xd723

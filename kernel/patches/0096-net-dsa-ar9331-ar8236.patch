@@ -1,0 +1,421 @@
+net: dsa: ar9331: support the AR8236
+
+The AR8236 has the AR9331 switch's registers, with the port members in another
+register, RMII on port 0, and the frame tag of the QCA8K.  The driver leaves an
+MDIO bus with another switch alone, so a device tree can list several switches.
+
+--- a/Documentation/devicetree/bindings/net/dsa/qca,ar9331.yaml
++++ b/Documentation/devicetree/bindings/net/dsa/qca,ar9331.yaml
+@@ -4,7 +4,7 @@
+ $id: http://devicetree.org/schemas/net/dsa/qca,ar9331.yaml#
+ $schema: http://devicetree.org/meta-schemas/core.yaml#
+ 
+-title: Qualcomm Atheros AR9331 built-in switch
++title: Qualcomm Atheros AR9331 built-in switch and AR8236 switch
+ 
+ maintainers:
+   - Oleksij Rempel <o.rempel@pengutronix.de>
+@@ -12,10 +12,14 @@ maintainers:
+ description:
+   Qualcomm Atheros AR9331 is a switch built-in to Atheros AR9331 WiSoC and
+   addressable over internal MDIO bus. All PHYs are built-in as well.
++  The AR8236 is a separate chip with almost the same registers.  Its port 0
++  supports RMII.
+ 
+ properties:
+   compatible:
+-    const: qca,ar9331-switch
++    enum:
++      - qca,ar8236
++      - qca,ar9331-switch
+ 
+   reg:
+     maxItems: 1
+@@ -54,16 +58,29 @@ properties:
+ required:
+   - compatible
+   - reg
+-  - interrupts
+-  - interrupt-controller
+-  - '#interrupt-cells'
+   - mdio
+   - ports
+-  - resets
+-  - reset-names
+ 
+ allOf:
+   - $ref: dsa.yaml#/$defs/ethernet-ports
++  - if:
++      properties:
++        compatible:
++          const: qca,ar9331-switch
++    then:
++      required:
++        - interrupts
++        - interrupt-controller
++        - '#interrupt-cells'
++        - resets
++        - reset-names
++    else:
++      properties:
++        interrupts: false
++        interrupt-controller: false
++        '#interrupt-cells': false
++        resets: false
++        reset-names: false
+ 
+ unevaluatedProperties: false
+ 
+--- a/drivers/net/dsa/qca/Kconfig
++++ b/drivers/net/dsa/qca/Kconfig
+@@ -3,10 +3,11 @@
+ 	tristate "Qualcomm Atheros AR9331 Ethernet switch support"
+ 	depends on NET_DSA
+ 	select NET_DSA_TAG_AR9331
++	select NET_DSA_TAG_QCA
+ 	select REGMAP
+ 	help
+ 	  This enables support for the Qualcomm Atheros AR9331 built-in Ethernet
+-	  switch.
++	  switch and the AR8236 Ethernet switch chip.
+ 
+ config NET_DSA_QCA8K
+ 	tristate "Qualcomm Atheros QCA8K Ethernet switch family support"
+--- a/drivers/net/dsa/qca/ar9331.c
++++ b/drivers/net/dsa/qca/ar9331.c
+@@ -41,6 +41,7 @@
+ 
+ #include <linux/bitfield.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/of_irq.h>
+ #include <linux/of_mdio.h>
+ #include <linux/regmap.h>
+@@ -48,6 +49,17 @@
+ #include <net/dsa.h>
+ 
+ #define AR9331_SW_NAME				"ar9331_switch"
++
++#define AR8236_PHY_ID				0x004dd040
++#define AR8236_PHY_ID_MASK			0xfffffff0
++
++#define AR9331_SW_REG_ID			0x00
++#define AR9331_SW_ID_M				GENMASK(15, 0)
++#define AR8236_SW_ID				0x0301
++
++#define AR8236_SW_REG_PORT0_PAD			0x04
++#define AR8236_SW_PORT0_PAD_RMII_EN		BIT(17)
++
+ #define AR9331_SW_PORTS				6
+ 
+ /* dummy reg to change page */
+@@ -60,10 +72,18 @@
+ 
+ #define AR9331_SW_REG_FLOOD_MASK		0x2c
+ #define AR9331_SW_FLOOD_MASK_BROAD_TO_CPU	BIT(26)
++/* Broadcast, unknown multicast, and unknown unicast frames to all ports */
++#define AR8236_SW_FLOOD_MASK_ALL		0x7e3f003f
+ 
+ #define AR9331_SW_REG_GLOBAL_CTRL		0x30
+ #define AR9331_SW_GLOBAL_CTRL_MFS_M		GENMASK(13, 0)
+ 
++#define AR8236_SW_REG_CPU_PORT			0x78
++#define AR8236_SW_CPU_PORT_EN			BIT(8)
++
++#define AR8236_SW_REG_MIB_FUNC			0x80
++#define AR8236_SW_MIB_FUNC_EN			BIT(30)
++
+ #define AR9331_SW_REG_MDIO_CTRL			0x98
+ #define AR9331_SW_MDIO_CTRL_BUSY		BIT(31)
+ #define AR9331_SW_MDIO_CTRL_MASTER_EN		BIT(30)
+@@ -118,6 +138,11 @@
+ #define AR9331_SW_8021Q_MODE_NONE			0
+ #define AR9331_SW_PORT_VLAN_PORT_VID_MEMBER		GENMASK(25, 16)
+ 
++/* The AR8236 has the 802.1Q mode and the port members here, in the same bits,
++ * and only the port VID in the register above.
++ */
++#define AR8236_SW_REG_PORT_VLAN2(_port)			(0x10c + (_port) * 0x100)
++
+ /* MIB registers */
+ #define AR9331_MIB_COUNTER(x)			(0x20000 + ((x) * 0x100))
+ 
+@@ -235,8 +260,14 @@ struct ar9331_sw_port {
+ 	struct spinlock stats_lock;
+ };
+ 
++struct ar9331_sw_info {
++	enum dsa_tag_protocol tag_protocol;
++	bool is_ar8236;
++};
++
+ struct ar9331_sw_priv {
+ 	struct device *dev;
++	const struct ar9331_sw_info *info;
+ 	struct dsa_switch ds;
+ 	struct dsa_switch_ops ops;
+ 	struct irq_domain *irqdomain;
+@@ -393,7 +424,7 @@ static int ar9331_sw_setup_port(struct dsa_switch *ds, int port)
+ {
+ 	struct ar9331_sw_priv *priv = ds->priv;
+ 	struct regmap *regmap = priv->regmap;
+-	u32 port_mask, port_ctrl, val;
++	u32 port_mask, port_ctrl, vlan_reg, val;
+ 	int ret;
+ 
+ 	/* Generate default port settings */
+@@ -422,7 +453,9 @@ static int ar9331_sw_setup_port(struct dsa_switch *ds, int port)
+ 			 AR9331_SW_8021Q_MODE_NONE) |
+ 		FIELD_PREP(AR9331_SW_PORT_VLAN_PORT_VID_MEMBER, port_mask);
+ 
+-	ret = regmap_write(regmap, AR9331_SW_REG_PORT_VLAN(port), val);
++	vlan_reg = priv->info->is_ar8236 ? AR8236_SW_REG_PORT_VLAN2(port) :
++					   AR9331_SW_REG_PORT_VLAN(port);
++	ret = regmap_write(regmap, vlan_reg, val);
+ 	if (ret)
+ 		goto error;
+ 
+@@ -437,15 +470,37 @@ static int ar9331_sw_setup_port(struct dsa_switch *ds, int port)
+ 	return ret;
+ }
+ 
++static int ar8236_sw_setup_globals(struct ar9331_sw_priv *priv)
++{
++	struct regmap *regmap = priv->regmap;
++	int ret;
++
++	ret = regmap_set_bits(regmap, AR8236_SW_REG_CPU_PORT,
++			      AR8236_SW_CPU_PORT_EN);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(regmap, AR9331_SW_REG_FLOOD_MASK,
++			   AR8236_SW_FLOOD_MASK_ALL);
++	if (ret)
++		return ret;
++
++	return regmap_set_bits(regmap, AR8236_SW_REG_MIB_FUNC,
++			       AR8236_SW_MIB_FUNC_EN);
++}
++
+ static int ar9331_sw_setup(struct dsa_switch *ds)
+ {
+ 	struct ar9331_sw_priv *priv = ds->priv;
+ 	struct regmap *regmap = priv->regmap;
+ 	int ret, i;
+ 
+-	ret = ar9331_sw_reset(priv);
+-	if (ret)
+-		return ret;
++	/* The reset line of an AR8236 belongs to its MDIO bus */
++	if (priv->sw_reset) {
++		ret = ar9331_sw_reset(priv);
++		if (ret)
++			return ret;
++	}
+ 
+ 	/* Reset will set proper defaults. CPU - Port0 will be enabled and
+ 	 * configured. All other ports (ports 1 - 5) are disabled
+@@ -455,9 +510,12 @@ static int ar9331_sw_setup(struct dsa_switch *ds)
+ 		return ret;
+ 
+ 	/* Do not drop broadcast frames */
+-	ret = regmap_write_bits(regmap, AR9331_SW_REG_FLOOD_MASK,
+-				AR9331_SW_FLOOD_MASK_BROAD_TO_CPU,
+-				AR9331_SW_FLOOD_MASK_BROAD_TO_CPU);
++	if (priv->info->is_ar8236)
++		ret = ar8236_sw_setup_globals(priv);
++	else
++		ret = regmap_write_bits(regmap, AR9331_SW_REG_FLOOD_MASK,
++					AR9331_SW_FLOOD_MASK_BROAD_TO_CPU,
++					AR9331_SW_FLOOD_MASK_BROAD_TO_CPU);
+ 	if (ret)
+ 		goto error;
+ 
+@@ -497,17 +555,26 @@ static enum dsa_tag_protocol ar9331_sw_get_tag_protocol(struct dsa_switch *ds,
+ 							int port,
+ 							enum dsa_tag_protocol m)
+ {
+-	return DSA_TAG_PROTO_AR9331;
++	struct ar9331_sw_priv *priv = ds->priv;
++
++	return priv->info->tag_protocol;
+ }
+ 
+ static void ar9331_sw_phylink_get_caps(struct dsa_switch *ds, int port,
+ 				       struct phylink_config *config)
+ {
++	struct ar9331_sw_priv *priv = ds->priv;
++
+ 	config->mac_capabilities = MAC_ASYM_PAUSE | MAC_SYM_PAUSE |
+ 		MAC_10 | MAC_100;
+ 
+ 	switch (port) {
+ 	case 0:
++		if (priv->info->is_ar8236) {
++			__set_bit(PHY_INTERFACE_MODE_RMII,
++				  config->supported_interfaces);
++			break;
++		}
+ 		__set_bit(PHY_INTERFACE_MODE_GMII,
+ 			  config->supported_interfaces);
+ 		config->mac_capabilities |= MAC_1000;
+@@ -532,6 +599,13 @@ static void ar9331_sw_phylink_mac_config(struct phylink_config *config,
+ 	struct regmap *regmap = priv->regmap;
+ 	int ret;
+ 
++	if (state->interface == PHY_INTERFACE_MODE_RMII) {
++		ret = regmap_set_bits(regmap, AR8236_SW_REG_PORT0_PAD,
++				      AR8236_SW_PORT0_PAD_RMII_EN);
++		if (ret)
++			dev_err_ratelimited(priv->dev, "%s: %i\n", __func__, ret);
++	}
++
+ 	ret = regmap_update_bits(regmap, AR9331_SW_REG_PORT_STATUS(dp->index),
+ 				 AR9331_SW_PORT_STATUS_LINK_EN |
+ 				 AR9331_SW_PORT_STATUS_FLOW_LINK_EN, 0);
+@@ -908,6 +982,10 @@ static int ar9331_mdio_write(void *ctx, u32 reg, u32 val)
+ 		if (ret < 0)
+ 			goto error;
+ 
++		/* The AR8236 takes a moment to switch pages */
++		if (priv->info->is_ar8236)
++			usleep_range(1000, 2000);
++
+ 		mutex_unlock(&sbus->mdio_lock);
+ 
+ 		return 0;
+@@ -949,7 +1027,7 @@ static int ar9331_sw_bus_write(void *context, const void *data, size_t count)
+ }
+ 
+ static const struct regmap_range ar9331_valid_regs[] = {
+-	regmap_reg_range(0x0, 0x0),
++	regmap_reg_range(0x0, 0x4),
+ 	regmap_reg_range(0x10, 0x14),
+ 	regmap_reg_range(0x20, 0x24),
+ 	regmap_reg_range(0x2c, 0x30),
+@@ -1028,6 +1106,40 @@ static const struct regmap_bus ar9331_sw_bus = {
+ 	.write = ar9331_sw_bus_write,
+ };
+ 
++/* A board may have one of several switches at the same MDIO addresses.  Look
++ * at a PHY first, which every one of them has at address 1, because selecting
++ * a register page would confuse the driver of another switch.
++ */
++static int ar8236_sw_detect(struct ar9331_sw_priv *priv)
++{
++	int id1, id2, ret;
++	u32 val;
++
++	/* The PHYs may need time after a reset */
++	ret = read_poll_timeout(mdiobus_read, id1,
++				id1 < 0 || (id1 && id1 != 0xffff),
++				10 * USEC_PER_MSEC, 100 * USEC_PER_MSEC, false,
++				priv->sbus, 1, MII_PHYSID1);
++	if (ret || id1 < 0)
++		return -ENODEV;
++
++	id2 = mdiobus_read(priv->sbus, 1, MII_PHYSID2);
++	if (id2 < 0)
++		return id2;
++
++	if (((id1 << 16 | id2) & AR8236_PHY_ID_MASK) != AR8236_PHY_ID)
++		return -ENODEV;
++
++	ret = regmap_read(priv->regmap, AR9331_SW_REG_ID, &val);
++	if (ret)
++		return ret;
++
++	if (FIELD_GET(AR9331_SW_ID_M, val) != AR8236_SW_ID)
++		return -ENODEV;
++
++	return 0;
++}
++
+ static int ar9331_sw_probe(struct mdio_device *mdiodev)
+ {
+ 	struct ar9331_sw_priv *priv;
+@@ -1038,6 +1150,10 @@ static int ar9331_sw_probe(struct mdio_device *mdiodev)
+ 	if (!priv)
+ 		return -ENOMEM;
+ 
++	priv->info = of_device_get_match_data(&mdiodev->dev);
++	priv->sbus = mdiodev->bus;
++	priv->dev = &mdiodev->dev;
++
+ 	priv->regmap = devm_regmap_init(&mdiodev->dev, &ar9331_sw_bus, priv,
+ 					&ar9331_mdio_regmap_config);
+ 	if (IS_ERR(priv->regmap)) {
+@@ -1046,18 +1162,21 @@ static int ar9331_sw_probe(struct mdio_device *mdiodev)
+ 		return ret;
+ 	}
+ 
+-	priv->sw_reset = devm_reset_control_get(&mdiodev->dev, "switch");
+-	if (IS_ERR(priv->sw_reset)) {
+-		dev_err(&mdiodev->dev, "missing switch reset\n");
+-		return PTR_ERR(priv->sw_reset);
+-	}
+-
+-	priv->sbus = mdiodev->bus;
+-	priv->dev = &mdiodev->dev;
++	if (priv->info->is_ar8236) {
++		ret = ar8236_sw_detect(priv);
++		if (ret)
++			return ret;
++	} else {
++		priv->sw_reset = devm_reset_control_get(&mdiodev->dev, "switch");
++		if (IS_ERR(priv->sw_reset)) {
++			dev_err(&mdiodev->dev, "missing switch reset\n");
++			return PTR_ERR(priv->sw_reset);
++		}
+ 
+-	ret = ar9331_sw_irq_init(priv);
+-	if (ret)
+-		return ret;
++		ret = ar9331_sw_irq_init(priv);
++		if (ret)
++			return ret;
++	}
+ 
+ 	ds = &priv->ds;
+ 	ds->dev = &mdiodev->dev;
+@@ -1083,7 +1202,8 @@ static int ar9331_sw_probe(struct mdio_device *mdiodev)
+ 	return 0;
+ 
+ err_remove_irq:
+-	irq_domain_remove(priv->irqdomain);
++	if (priv->irqdomain)
++		irq_domain_remove(priv->irqdomain);
+ 
+ 	return ret;
+ }
+@@ -1102,7 +1222,8 @@ static void ar9331_sw_remove(struct mdio_device *mdiodev)
+ 		cancel_delayed_work_sync(&port->mib_read);
+ 	}
+ 
+-	irq_domain_remove(priv->irqdomain);
++	if (priv->irqdomain)
++		irq_domain_remove(priv->irqdomain);
+ 	dsa_unregister_switch(&priv->ds);
+ 
+ 	reset_control_assert(priv->sw_reset);
+@@ -1120,8 +1241,18 @@ static void ar9331_sw_shutdown(struct mdio_device *mdiodev)
+ 	dev_set_drvdata(&mdiodev->dev, NULL);
+ }
+ 
++static const struct ar9331_sw_info ar9331_sw_info = {
++	.tag_protocol = DSA_TAG_PROTO_AR9331,
++};
++
++static const struct ar9331_sw_info ar8236_sw_info = {
++	.tag_protocol = DSA_TAG_PROTO_QCA,
++	.is_ar8236 = true,
++};
++
+ static const struct of_device_id ar9331_sw_of_match[] = {
+-	{ .compatible = "qca,ar9331-switch" },
++	{ .compatible = "qca,ar8236", .data = &ar8236_sw_info },
++	{ .compatible = "qca,ar9331-switch", .data = &ar9331_sw_info },
+ 	{ },
+ };
+ 

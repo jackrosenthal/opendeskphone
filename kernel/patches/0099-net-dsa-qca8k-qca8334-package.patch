@@ -1,0 +1,56 @@
+net: dsa: qca8k: select the QCA8334's pinout
+
+The QCA8334 comes up with the pinout of a larger package.  Set PACKAGEMIN_EN,
+"Select 88-pin package pinout" in the datasheet (80-Y0619-1 Rev. A, table 5-7),
+as the vendor's drivers do.
+
+--- a/drivers/net/dsa/qca/qca8k-8xxx.c
++++ b/drivers/net/dsa/qca/qca8k-8xxx.c
+@@ -1126,6 +1126,13 @@
+ 			return ret;
+ 	}
+ 
++	if (priv->switch_id == QCA8K_ID_QCA8337 && data->reduced_package) {
++		ret = regmap_set_bits(priv->regmap, QCA8K_REG_PWS,
++				      QCA8334_PWS_PACKAGE88_EN);
++		if (ret)
++			return ret;
++	}
++
+ 	if (of_property_read_bool(node, "qca,ignore-power-on-sel"))
+ 		val |= QCA8K_PWS_POWER_ON_SEL;
+ 
+@@ -2558,6 +2565,13 @@
+ 	.ops = &qca8xxx_ops,
+ };
+ 
++static const struct qca8k_match_data qca8334 = {
++	.id = QCA8K_ID_QCA8337,
++	.reduced_package = true,
++	.mib_count = QCA8K_QCA833X_MIB_COUNT,
++	.ops = &qca8xxx_ops,
++};
++
+ static const struct qca8k_match_data qca833x = {
+ 	.id = QCA8K_ID_QCA8337,
+ 	.mib_count = QCA8K_QCA833X_MIB_COUNT,
+@@ -2572,7 +2586,7 @@
+ static const struct of_device_id qca8k_of_match[] = {
+ 	{ .compatible = "qca,qca8327", .data = &qca8327 },
+ 	{ .compatible = "qca,qca8328", .data = &qca8328 },
+-	{ .compatible = "qca,qca8334", .data = &qca833x },
++	{ .compatible = "qca,qca8334", .data = &qca8334 },
+ 	{ .compatible = "qca,qca8337", .data = &qca833x },
+ 	{ .compatible = "yealink,sr8334", .data = &sr8334 },
+ 	{ /* sentinel */ },
+--- a/drivers/net/dsa/qca/qca8k.h
++++ b/drivers/net/dsa/qca/qca8k.h
+@@ -66,6 +66,8 @@
+  * type from 176 pin (by default) to 148 pin used on QCA8327
+  */
+ #define   QCA8327_PWS_PACKAGE148_EN			BIT(30)
++/* The QCA8334 has 88 pins, and resets to the pinout of the 148 pin QCA8337 */
++#define   QCA8334_PWS_PACKAGE88_EN			BIT(28)
+ #define   QCA8K_PWS_LED_OPEN_EN_CSR			BIT(24)
+ #define   QCA8K_PWS_SERDES_AEN_DIS			BIT(7)
+ #define QCA8K_REG_MODULE_EN				0x030

@@ -1,0 +1,200 @@
+Bluetooth: hci_bcm: support the BCM43013A0 and I2S audio
+
+A device tree property gives the parameters of the vendor command that switches
+the chip's audio port from PCM to I2S.  Also recognize the default address,
+which all chips without a programmed address share.
+
+--- a/Documentation/devicetree/bindings/net/bluetooth/brcm,bluetooth.yaml
++++ b/Documentation/devicetree/bindings/net/bluetooth/brcm,bluetooth.yaml
+@@ -21,6 +21,7 @@ properties:
+           - const: brcm,bcm4329-bt
+       - enum:
+           - brcm,bcm20702a1
++          - brcm,bcm43013a0-bt
+           - brcm,bcm4329-bt
+           - brcm,bcm4330-bt
+           - brcm,bcm4334-bt
+@@ -102,6 +103,17 @@ properties:
+        pcm-sync-mode: slave, master
+        pcm-clock-mode: slave, master
+ 
++  brcm,bt-i2s-int-params:
++    $ref: /schemas/types.yaml#/definitions/uint8-array
++    minItems: 4
++    maxItems: 4
++    description: |-
++      configure the audio port for I2S via a 4-byte array:
++       i2s-enable: 0 = PCM, 1 = I2S
++       role: slave, master
++       sample-rate: 8 kHz, 16 kHz, 4 kHz
++       clock-rate: 128 kHz, 256 kHz, 512 kHz, 1024 kHz, 2048 kHz
++
+   brcm,requires-autobaud-mode:
+     type: boolean
+     description:
+--- a/drivers/bluetooth/btbcm.c
++++ b/drivers/bluetooth/btbcm.c
+@@ -24,6 +24,7 @@
+ #define BDADDR_BCM20702A0 (&(bdaddr_t) {{0x00, 0xa0, 0x02, 0x70, 0x20, 0x00}})
+ #define BDADDR_BCM20702A1 (&(bdaddr_t) {{0x00, 0x00, 0xa0, 0x02, 0x70, 0x20}})
+ #define BDADDR_BCM2076B1 (&(bdaddr_t) {{0x79, 0x56, 0x00, 0xa0, 0x76, 0x20}})
++#define BDADDR_BCM43013A0 (&(bdaddr_t) {{0xac, 0x1f, 0x00, 0x2b, 0x01, 0x43}})
+ #define BDADDR_BCM43430A0 (&(bdaddr_t) {{0xac, 0x1f, 0x12, 0xa0, 0x43, 0x43}})
+ #define BDADDR_BCM43430A1 (&(bdaddr_t) {{0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa}})
+ #define BDADDR_BCM4324B3 (&(bdaddr_t) {{0x00, 0x00, 0x00, 0xb3, 0x24, 0x43}})
+@@ -109,6 +110,9 @@ int btbcm_check_bdaddr(struct hci_dev *hdev)
+ 	 * The address 20:76:A0:00:56:79 indicates a BCM2076B1 controller
+ 	 * with no configured address.
+ 	 *
++	 * The address 43:01:2B:00:1F:AC indicates a BCM43013A0 controller
++	 * with no configured address.
++	 *
+ 	 * The address 43:24:B3:00:00:00 indicates a BCM4324B3 controller
+ 	 * with waiting for configuration state.
+ 	 *
+@@ -124,6 +128,7 @@ int btbcm_check_bdaddr(struct hci_dev *hdev)
+ 	if (!bacmp(&bda->bdaddr, BDADDR_BCM20702A0) ||
+ 	    !bacmp(&bda->bdaddr, BDADDR_BCM20702A1) ||
+ 	    !bacmp(&bda->bdaddr, BDADDR_BCM2076B1) ||
++	    !bacmp(&bda->bdaddr, BDADDR_BCM43013A0) ||
+ 	    !bacmp(&bda->bdaddr, BDADDR_BCM4324B3) ||
+ 	    !bacmp(&bda->bdaddr, BDADDR_BCM4330B1) ||
+ 	    !bacmp(&bda->bdaddr, BDADDR_BCM4334B0) ||
+@@ -208,6 +213,26 @@ int btbcm_write_pcm_int_params(struct hci_dev *hdev,
+ }
+ EXPORT_SYMBOL_GPL(btbcm_write_pcm_int_params);
+ 
++int btbcm_write_i2s_pcm_int_params(struct hci_dev *hdev,
++				   const struct bcm_set_i2s_pcm_int_params *params)
++{
++	struct sk_buff *skb;
++	int err;
++
++	skb = __hci_cmd_sync(hdev, 0xfc6d, sizeof(*params), params,
++			     HCI_INIT_TIMEOUT);
++	if (IS_ERR(skb)) {
++		err = PTR_ERR(skb);
++		bt_dev_err(hdev, "BCM: Write I2S PCM int params failed (%d)",
++			   err);
++		return err;
++	}
++	kfree_skb(skb);
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(btbcm_write_i2s_pcm_int_params);
++
+ int btbcm_patchram(struct hci_dev *hdev, const struct firmware *fw)
+ {
+ 	const struct hci_command_hdr *cmd;
+--- a/drivers/bluetooth/btbcm.h
++++ b/drivers/bluetooth/btbcm.h
+@@ -41,6 +41,13 @@ struct bcm_set_pcm_int_params {
+ 	__u8 clock_mode;
+ } __packed;
+ 
++struct bcm_set_i2s_pcm_int_params {
++	__u8 i2s_enable;
++	__u8 is_master;
++	__u8 sample_rate;
++	__u8 clock_rate;
++} __packed;
++
+ struct bcm_set_pcm_format_params {
+ 	__u8 lsb_first;
+ 	__u8 fill_value;
+@@ -58,6 +65,8 @@ int btbcm_read_pcm_int_params(struct hci_dev *hdev,
+ 			      struct bcm_set_pcm_int_params *params);
+ int btbcm_write_pcm_int_params(struct hci_dev *hdev,
+ 			       const struct bcm_set_pcm_int_params *params);
++int btbcm_write_i2s_pcm_int_params(struct hci_dev *hdev,
++				   const struct bcm_set_i2s_pcm_int_params *params);
+ 
+ int btbcm_setup_patchram(struct hci_dev *hdev);
+ int btbcm_setup_apple(struct hci_dev *hdev);
+@@ -89,6 +98,13 @@ static inline int btbcm_write_pcm_int_params(struct hci_dev *hdev,
+ 	return -EOPNOTSUPP;
+ }
+ 
++static inline int
++btbcm_write_i2s_pcm_int_params(struct hci_dev *hdev,
++			       const struct bcm_set_i2s_pcm_int_params *params)
++{
++	return -EOPNOTSUPP;
++}
++
+ static inline int btbcm_patchram(struct hci_dev *hdev, const struct firmware *fw)
+ {
+ 	return -EOPNOTSUPP;
+--- a/drivers/bluetooth/hci_bcm.c
++++ b/drivers/bluetooth/hci_bcm.c
+@@ -106,6 +106,7 @@ struct bcm_device_data {
+  * @drive_rts_on_open: drive RTS signal on ->open() when platform requires it
+  * @no_uart_clock_set: UART clock set command for >3Mbps mode is unavailable
+  * @pcm_int_params: keep the initial PCM configuration
++ * @i2s_int_params: keep the initial I2S configuration
+  * @use_autobaud_mode: start Bluetooth device in autobaud mode
+  * @max_autobaud_speed: max baudrate supported by device in autobaud mode
+  */
+@@ -148,6 +149,7 @@ struct bcm_device {
+ 	bool			no_uart_clock_set;
+ 	bool			use_autobaud_mode;
+ 	u8			pcm_int_params[5];
++	u8			i2s_int_params[4];
+ 	u32			max_autobaud_speed;
+ };
+ 
+@@ -635,6 +637,14 @@ static int bcm_setup(struct hci_uart *hu)
+ 		btbcm_write_pcm_int_params(hu->hdev, &params);
+ 	}
+ 
++	/* I2S parameters if provided */
++	if (bcm->dev && bcm->dev->i2s_int_params[0] != 0xff) {
++		struct bcm_set_i2s_pcm_int_params params;
++
++		memcpy(&params, bcm->dev->i2s_int_params, sizeof(params));
++		btbcm_write_i2s_pcm_int_params(hu->hdev, &params);
++	}
++
+ 	err = btbcm_finalize(hu->hdev, &fw_load_done, use_autobaud_mode);
+ 	if (err)
+ 		return err;
+@@ -1229,6 +1239,8 @@ static int bcm_of_probe(struct bcm_device *bdev)
+ 	device_property_read_u32(bdev->dev, "max-speed", &bdev->oper_speed);
+ 	device_property_read_u8_array(bdev->dev, "brcm,bt-pcm-int-params",
+ 				      bdev->pcm_int_params, 5);
++	device_property_read_u8_array(bdev->dev, "brcm,bt-i2s-int-params",
++				      bdev->i2s_int_params, 4);
+ 	bdev->irq = of_irq_get_byname(bdev->dev->of_node, "host-wakeup");
+ 	bdev->irq_active_low = irq_get_trigger_type(bdev->irq)
+ 			     & (IRQ_TYPE_EDGE_FALLING | IRQ_TYPE_LEVEL_LOW);
+@@ -1252,8 +1264,9 @@ static int bcm_probe(struct platform_device *pdev)
+ 
+ 	dev->irq = ret;
+ 
+-	/* Initialize routing field to an unused value */
++	/* Initialize the first fields to an unused value */
+ 	dev->pcm_int_params[0] = 0xff;
++	dev->i2s_int_params[0] = 0xff;
+ 
+ 	if (has_acpi_companion(&pdev->dev)) {
+ 		ret = bcm_acpi_probe(dev);
+@@ -1520,8 +1533,9 @@ static int bcm_serdev_probe(struct serdev_device *serdev)
+ 	bcmdev->serdev_hu.serdev = serdev;
+ 	serdev_device_set_drvdata(serdev, bcmdev);
+ 
+-	/* Initialize routing field to an unused value */
++	/* Initialize the first fields to an unused value */
+ 	bcmdev->pcm_int_params[0] = 0xff;
++	bcmdev->i2s_int_params[0] = 0xff;
+ 
+ 	if (has_acpi_companion(&serdev->dev))
+ 		err = bcm_acpi_probe(bcmdev);
+@@ -1594,6 +1608,7 @@ static struct bcm_device_data cyw55572_device_data = {
+ 
+ static const struct of_device_id bcm_bluetooth_of_match[] = {
+ 	{ .compatible = "brcm,bcm20702a1", .data = &bcm20702a1_device_data },
++	{ .compatible = "brcm,bcm43013a0-bt" },
+ 	{ .compatible = "brcm,bcm4329-bt" },
+ 	{ .compatible = "brcm,bcm4330-bt" },
+ 	{ .compatible = "brcm,bcm4334-bt" },

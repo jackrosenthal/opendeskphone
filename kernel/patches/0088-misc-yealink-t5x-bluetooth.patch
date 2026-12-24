@@ -1,0 +1,64 @@
+misc: add the Yealink T5x Bluetooth controller selection
+
+Units of one model have different radios, and only the SDIO ID tells which.
+Export the SDIO bus type, so that the driver sees the SDIO functions.
+
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -572,6 +572,19 @@ source "drivers/misc/c2port/Kconfig"
+ source "drivers/misc/eeprom/Kconfig"
+ source "drivers/misc/cb710/Kconfig"
+ source "drivers/misc/lis3lv02d/Kconfig"
++config YEALINK_T5X_BLUETOOTH
++	tristate "Yealink T5x Bluetooth controller selection"
++	depends on MMC && OF && SERIAL_DEV_BUS
++	depends on ARCH_ROCKCHIP || COMPILE_TEST
++	select OF_DYNAMIC
++	help
++	  The Yealink T5x phones carry one of several Wi-Fi and Bluetooth
++	  modules.  This driver reads the module's SDIO ID and enables the
++	  devicetree node of the matching Bluetooth controller.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called yealink-t5x-bluetooth.
++
+ source "drivers/misc/altera-stapl/Kconfig"
+ source "drivers/misc/mei/Kconfig"
+ source "drivers/misc/vmw_vmci/Kconfig"
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -71,3 +71,4 @@ obj-y				+= keba/
+ obj-y				+= amd-sbi/
+ obj-$(CONFIG_MISC_RP1)		+= rp1/
+ obj-$(CONFIG_INTEL_SSEI)	+= issei/
++obj-$(CONFIG_YEALINK_T5X_BLUETOOTH)	+= yealink-t5x-bluetooth.o
+--- a/drivers/mmc/core/sdio_bus.c
++++ b/drivers/mmc/core/sdio_bus.c
+@@ -250,7 +250,7 @@ static const struct dev_pm_ops sdio_bus_pm_ops = {
+ 	)
+ };
+ 
+-static const struct bus_type sdio_bus_type = {
++const struct bus_type sdio_bus_type = {
+ 	.name		= "sdio",
+ 	.dev_groups	= sdio_dev_groups,
+ 	.match		= sdio_bus_match,
+@@ -260,6 +260,7 @@ static const struct bus_type sdio_bus_type = {
+ 	.shutdown	= sdio_bus_shutdown,
+ 	.pm		= &sdio_bus_pm_ops,
+ };
++EXPORT_SYMBOL_GPL(sdio_bus_type);
+ 
+ int sdio_register_bus(void)
+ {
+--- a/include/linux/mmc/sdio_func.h
++++ b/include/linux/mmc/sdio_func.h
+@@ -83,6 +83,8 @@ struct sdio_driver {
+ 	struct device_driver drv;
+ };
+ 
++extern const struct bus_type sdio_bus_type;
++
+ /**
+  * SDIO_DEVICE - macro used to describe a specific SDIO device
+  * @vend: the 16 bit manufacturer code
