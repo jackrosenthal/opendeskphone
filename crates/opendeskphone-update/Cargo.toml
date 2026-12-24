@@ -20,11 +20,13 @@ opendeskphone-recovery = { path = "../opendeskphone-recovery", optional = true }
 eff = { path = "../eff" }
 odp-boot-slots = { path = "../../boot/slots", features = ["std"] }
 odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["std"] }
+odp-t5x-boot = { path = "../odp-t5x-boot", features = ["flash"] }
 odp-vvx-boot = { path = "../../boot/vvx-boot", features = ["std"] }
 opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
 opendeskphone-ota = { path = "../opendeskphone-ota" }
 opendeskphone-state = { path = "../opendeskphone-state" }
+opendeskphone-yealink-image = { path = "../opendeskphone-yealink-image" }
 crc = "3.4"
 flate2 = "1.1"
 hex.workspace = true
@@ -42,4 +44,5 @@ odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["testing"] }
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "encoder"] }
 opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }
 opendeskphone-ota = { path = "../opendeskphone-ota", features = ["write"] }
+opendeskphone-yealink-image = { path = "../opendeskphone-yealink-image", features = ["testing"] }
 tempfile = "3"

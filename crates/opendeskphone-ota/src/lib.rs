@@ -6,6 +6,8 @@
 //! zstd with a window of at most 1 MiB, or stored.
 //!
 //! - [`write()`] builds a package from images in memory (feature `write`).
+//! - [`manifest()`] builds a manifest alone, for the Yealink T5 series' `.rom`
+//!   files (feature `write`).
 //! - [`read()`] reads one from a stream, never holding a whole image, and
 //!   checks each image's size, SHA-256, and CRC-32 as its bytes pass.
 //! - [`read_manifest()`] reads only the manifest, from a package's start.
@@ -26,9 +28,9 @@ pub mod proto {
 }
 
 pub use proto::image::Target;
-pub use read::{Handler, ImageReader, read, read_manifest};
+pub use read::{Handler, ImageReader, decode_manifest, read, read_manifest};
 #[cfg(feature = "write")]
-pub use write::{Input, write};
+pub use write::{Input, manifest, write};
 
 use std::collections::HashSet;
 use std::fmt;

@@ -447,7 +447,7 @@ fn a_staged_slot_commits_after_a_read_back() {
 fn a_slot_reads_as_the_package_it_holds() {
     let dir = tempfile::tempdir().unwrap();
     let package = firmware(&images());
-    let info = package_info(&package, "").unwrap();
+    let info = package_info(Model::B10, &package, "").unwrap();
     assert_eq!(
         (info.models, &info.version[..]),
         (vec!["B10".into()], "3.4.0")
@@ -462,8 +462,8 @@ fn a_slot_reads_as_the_package_it_holds() {
     let recovery = Running::from_cmdline(RECOVERY_BOOT).unwrap();
     let e = running_image(&mut nand, &recovery).unwrap_err();
     assert!(matches!(e, UpdateError::Refused(_)), "{e}");
-    assert!(package_info(&loader_package(&old(), version(3, 4, 0)), "").is_err());
-    assert!(package_info(&package[..100], "").is_err());
+    assert!(package_info(Model::B10, &loader_package(&old(), version(3, 4, 0)), "").is_err());
+    assert!(package_info(Model::B10, &package[..100], "").is_err());
 }
 
 #[test]

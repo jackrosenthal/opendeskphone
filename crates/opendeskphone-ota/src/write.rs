@@ -18,14 +18,13 @@ pub struct Input<'a> {
     pub data: &'a [u8],
 }
 
-/// Writes a package of `images`, in their order.
-pub fn write(
-    out: impl Write + Seek,
+/// The manifest of `images`, in their order, encoded.
+pub fn manifest(
     models: &[&str],
     version: Version,
     min_loader: Option<Version>,
     images: &[Input],
-) -> Result<(), Error> {
+) -> Result<Vec<u8>, Error> {
     let manifest = Manifest {
         models: models
             .iter()
@@ -51,6 +50,18 @@ pub fn write(
         ..Default::default()
     };
     check_manifest(&manifest)?;
+    Ok(manifest.encode_to_vec())
+}
+
+/// Writes a package of `images`, in their order.
+pub fn write(
+    out: impl Write + Seek,
+    models: &[&str],
+    version: Version,
+    min_loader: Option<Version>,
+    images: &[Input],
+) -> Result<(), Error> {
+    let manifest = manifest(models, version, min_loader, images)?;
 
     // A fixed date, so that the same images make the same package.
     let stored = SimpleFileOptions::default()
@@ -62,7 +73,7 @@ pub fn write(
         .compression_level(Some(LEVEL));
     let mut zip = ZipWriter::new(out);
     zip.start_file(MANIFEST_ENTRY, stored)?;
-    zip.write_all(&manifest.encode_to_vec())?;
+    zip.write_all(&manifest)?;
     for i in images {
         zip.start_file(i.entry, zstd)?;
         zip.write_all(i.data)?;

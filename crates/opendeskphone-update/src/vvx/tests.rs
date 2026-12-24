@@ -707,7 +707,7 @@ fn installs_the_kernel_of_the_boards_variant() {
             .install_eff(&vvx250[..])
             .unwrap();
         assert_eq!(start(&nand, L.kernel_b.name, kernel.len()), *kernel);
-        let info = crate::slots::package_info(&vvx250, variant(&mut nand)).unwrap();
+        let info = crate::slots::package_info(Model::Vvx250, &vvx250, variant(&mut nand)).unwrap();
         assert_eq!(info.image.kernel_sha256[..], Sha256::digest(kernel)[..]);
     }
 }

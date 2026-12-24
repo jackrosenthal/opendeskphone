@@ -69,8 +69,8 @@ pub enum UpdateCommand {
     /// package left for the recovery, and what the recovery did with the
     /// last one.
     ///
-    /// On an Edge B or a VVX: the slot running, both slots, and what the
-    /// loader starts next.  On a VVX, also the loader in flash.
+    /// On an Edge B, a VVX, or a Yealink T5: the slot running, both slots,
+    /// and what the loader starts next.  On a VVX, also the loader in flash.
     Status,
     /// Install an image into the bank that is not running, and select it
     ///
@@ -95,12 +95,13 @@ pub enum UpdateCommand {
     ///
     /// On an Edge B or a VVX, a stock firmware file goes into the slot that
     /// is not running, and the next restart starts recovery, which returns
-    /// the phone to stock with the file.
+    /// the phone to stock with the file.  On a Yealink T5, stock starts from
+    /// that slot itself.
     Install {
         /// The image: '-' for standard input, an http:// or https:// URL
         /// (the server's certificate is not checked; the image's checksums
         /// are), or an EFF file (on an Edge B or a VVX, an OTA package or a
-        /// stock firmware file)
+        /// stock firmware file; on a Yealink T5, a .rom file)
         #[arg(value_name = "-|URL|FILE", value_parser = parse_source)]
         source: Source,
         /// The bank to write [default: the one that is not running]
@@ -335,6 +336,7 @@ fn status_slots(model: opendeskphone_state::Model) -> Result<(), String> {
     let loader = match SlotFamily::of(model) {
         Some(SlotFamily::EdgeB) => "edge-b-boot0",
         Some(SlotFamily::Vvx) => "vvx-boot0",
+        Some(SlotFamily::T5x) => "U-Boot",
         None => return Err(format!("the {model} has no kernel slots")),
     };
     let mut mtd = open_mtd()?;
@@ -343,10 +345,11 @@ fn status_slots(model: opendeskphone_state::Model) -> Result<(), String> {
     crate::outln!(
         "running:        {}",
         match running.as_ref().map(|r| r.boot) {
-            Some(slots::Boot::Trial(s)) if st.trial == Some(s) => {
+            Some(slots::Boot::Trial(s) | slots::Boot::Bank(s)) if st.trial == Some(s) => {
                 format!("slot {}, on trial", s.name())
             }
-            Some(slots::Boot::Good(s) | slots::Boot::Trial(s)) => format!("slot {}", s.name()),
+            Some(slots::Boot::Good(s) | slots::Boot::Trial(s) | slots::Boot::Bank(s)) =>
+                format!("slot {}", s.name()),
             Some(slots::Boot::Recovery) => "recovery".into(),
             Some(slots::Boot::Xmodem) => "a kernel received over XMODEM".into(),
             None => format!("a kernel that {loader} did not start"),

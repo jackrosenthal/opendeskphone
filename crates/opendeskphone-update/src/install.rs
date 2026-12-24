@@ -149,15 +149,18 @@ pub enum Target {
 pub enum StockFile {
     EdgeB(edge_b::stock::StockFile),
     Vvx(crate::vvx::stock::StockFile),
+    /// In the bank that is not running already.
+    T5x(crate::t5x::stock::StockFile),
 }
 
 impl StockFile {
-    /// The slot whose root volume holds the file for recovery; `None` when
-    /// recovery holds the file.
+    /// The slot that holds the file for recovery, or stock's system on a
+    /// T5x; `None` when recovery holds the file.
     pub fn slot(&self) -> Option<Bank> {
         match self {
             StockFile::EdgeB(f) => f.slot(),
             StockFile::Vvx(f) => f.slot(),
+            StockFile::T5x(f) => Some(f.slot()),
         }
     }
 }
@@ -302,7 +305,7 @@ impl<'a> Updater<'a> {
                 last: UpdatePhase::Idle,
             },
             family: SlotFamily::of(model),
-            running: SlotFamily::of(model).and_then(|_| Running::from_cmdline(cmdline)),
+            running: slots::running(model, cmdline),
             name: model.name(),
             loader_host: None,
             stock: edge_b::StockSystem::default(),
@@ -396,12 +399,13 @@ impl<'a> Updater<'a> {
         }
         if let Some(family) = self.family {
             if self.running.is_none() {
+                let (argument, loader) = match family {
+                    SlotFamily::EdgeB => ("odp.boot", "edge-b-boot0"),
+                    SlotFamily::Vvx => ("odp.boot", "vvx-boot0"),
+                    SlotFamily::T5x => ("ubi.mtd", "U-Boot"),
+                };
                 return Err(UpdateError::Refused(format!(
-                    "the kernel command line has no odp.boot=: {} did not start this kernel",
-                    match family {
-                        SlotFamily::EdgeB => "edge-b-boot0",
-                        SlotFamily::Vvx => "vvx-boot0",
-                    }
+                    "the kernel command line has no {argument}=: {loader} did not start this kernel"
                 )));
             }
             if self.options.target.is_some() || self.options.allow_unbootable_other {
@@ -553,7 +557,7 @@ impl<'a> Updater<'a> {
                         reporter.phase(p)
                     })?
                 }
-                None => {
+                Some(SlotFamily::T5x) | None => {
                     return Err(UpdateError::Refused(
                         "only an Edge B or a VVX returns to stock from a staged file".into(),
                     ));
@@ -679,6 +683,15 @@ impl<'a> Updater<'a> {
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,
+            SlotFamily::T5x => crate::t5x::stage(
+                &mut *self.mtd,
+                &running,
+                self.name,
+                reader,
+                pass,
+                &self.options,
+                &mut |p| reporter.phase(p),
+            )?,
         };
         self.note_staged(&staged);
         Ok(staged)
@@ -721,6 +734,11 @@ impl<'a> Updater<'a> {
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,
+            SlotFamily::T5x => {
+                crate::t5x::commit(&mut *self.mtd, &running, staged, reverify, &mut |p| {
+                    reporter.phase(p)
+                })?
+            }
         };
         Ok(Installed {
             version: staged.version.clone(),

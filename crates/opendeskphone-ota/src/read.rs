@@ -130,8 +130,14 @@ pub fn read_manifest(mut stream: impl Read) -> Result<Manifest, Error> {
     }
     let mut data = Vec::new();
     first.read_to_end(&mut data)?;
-    let manifest = Manifest::decode_from_slice(&data)
-        .map_err(|e| invalid(format!("{MANIFEST_ENTRY}: {e}")))?;
+    decode_manifest(&data)
+}
+
+/// Decodes and checks a manifest that is not in a package, such as a
+/// `.rom`'s.
+pub fn decode_manifest(data: &[u8]) -> Result<Manifest, Error> {
+    let manifest =
+        Manifest::decode_from_slice(data).map_err(|e| invalid(format!("{MANIFEST_ENTRY}: {e}")))?;
     check_manifest(&manifest)?;
     Ok(manifest)
 }

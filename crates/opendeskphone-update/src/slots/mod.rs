@@ -3,8 +3,10 @@
 //! recovery systems call these items; FirmwareService's banks A and B are
 //! slots A and B.  [`crate::Updater`] installs OTA packages into a slot
 //! through the family's platform: [`crate::edge_b`] or [`crate::vvx`].
+//! The Yealink T5 series ([`crate::t5x`]) keeps stock's loader, and has a
+//! boot state and file format of its own behind the same functions.
 //!
-//! The boot state is the same on every family: the U-Boot redundant
+//! The boot state is the same on every other family: the U-Boot redundant
 //! environment in `bootenv` (`odp-boot-slots`), under the same partition
 //! and volume names.
 
@@ -40,13 +42,15 @@ pub(crate) enum Pass {
     Once,
 }
 
-/// The families whose loader boots kernel slots.
+/// The families with a firmware slot A and B.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotFamily {
     /// The Poly Edge B series, under `edge-b-boot0`.
     EdgeB,
     /// The Polycom VVX series, under `vvx-boot0`.
     Vvx,
+    /// The Yealink T5 series, under stock's U-Boot.
+    T5x,
 }
 
 impl SlotFamily {
@@ -54,23 +58,19 @@ impl SlotFamily {
         match model.family() {
             Family::EdgeB => Some(SlotFamily::EdgeB),
             Family::Vvx => Some(SlotFamily::Vvx),
-            Family::Old | Family::New | Family::Touch | Family::Ata | Family::T5x => None,
-        }
-    }
-
-    /// Where the family's loader starts kernels.
-    fn ram(self) -> &'static Ram {
-        match self {
-            SlotFamily::EdgeB => &crate::edge_b::EdgeB.layout().ram,
-            SlotFamily::Vvx => &odp_vvx_boot::ram::RAM,
+            Family::T5x => Some(SlotFamily::T5x),
+            Family::Old | Family::New | Family::Touch | Family::Ata => None,
         }
     }
 }
 
 /// How the loader started the running kernel: `None` on a model without
-/// slots, and when the kernel command line has no loader arguments.
+/// slots, and when the kernel command line does not name a slot.
 pub fn running(model: Model, cmdline: &str) -> Option<Running> {
-    SlotFamily::of(model).and_then(|_| Running::from_cmdline(cmdline))
+    match SlotFamily::of(model)? {
+        SlotFamily::EdgeB | SlotFamily::Vvx => Running::from_cmdline(cmdline),
+        SlotFamily::T5x => crate::t5x::running(cmdline),
+    }
 }
 
 /// The boot state, the slots as the loader checks them, and what the
@@ -80,11 +80,15 @@ pub fn status(model: Model, mtd: &mut dyn Mtd) -> Result<Status> {
 }
 
 pub(crate) fn family_status(family: SlotFamily, mtd: &mut dyn Mtd) -> Result<Status> {
-    let mut st = state::status(mtd, family.ram())?;
-    if family == SlotFamily::Vvx {
-        st.loader = Some(crate::vvx::flash_loader(mtd)?);
+    match family {
+        SlotFamily::EdgeB => state::status(mtd, &crate::edge_b::EdgeB.layout().ram),
+        SlotFamily::Vvx => {
+            let mut st = state::status(mtd, &odp_vvx_boot::ram::RAM)?;
+            st.loader = Some(crate::vvx::flash_loader(mtd)?);
+            Ok(st)
+        }
+        SlotFamily::T5x => crate::t5x::status(mtd),
     }
-    Ok(st)
 }
 
 fn no_slots(model: Model) -> Result<SlotFamily> {
@@ -102,16 +106,23 @@ pub struct FlashLoader {
     pub version: Option<Version>,
 }
 
-/// What the manifest at `start`, a firmware package's first bytes, says
-/// for a board of `variant`, such as [`crate::vvx::variant`]'s; an error
-/// unless `start` holds a whole firmware package manifest.
-pub fn package_info(start: &[u8], variant: &str) -> Result<PackageInfo> {
-    package::info(start, variant)
+/// What the manifest at `start`, the first bytes of a firmware package for
+/// `model`, says for a board of `variant`, such as
+/// [`crate::vvx::variant`]'s; an error unless `start` holds a whole firmware
+/// package manifest.
+pub fn package_info(model: Model, start: &[u8], variant: &str) -> Result<PackageInfo> {
+    match no_slots(model)? {
+        SlotFamily::EdgeB | SlotFamily::Vvx => package::info(start, variant),
+        SlotFamily::T5x => crate::t5x::package_info(start),
+    }
 }
 
 /// The firmware in the running slot, read from flash; refused unless a
 /// slot runs.
 pub fn running_image(mtd: &mut dyn Mtd, running: &Running) -> Result<SlotImage> {
+    if let Boot::Bank(slot) = running.boot {
+        return crate::t5x::running_image(mtd, slot);
+    }
     let slot = running
         .boot
         .slot()
@@ -122,6 +133,9 @@ pub fn running_image(mtd: &mut dyn Mtd, running: &Running) -> Result<SlotImage> 
 /// Gives up the running slot: boots the other slot, confirmed, at the next
 /// restart.  Refused unless a slot runs and the other slot holds firmware.
 pub fn roll_back(mtd: &mut dyn Mtd, running: &Running) -> Result<Slot> {
+    if let Boot::Bank(slot) = running.boot {
+        return crate::t5x::roll_back(mtd, slot);
+    }
     let from = running
         .boot
         .slot()

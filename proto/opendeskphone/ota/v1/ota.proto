@@ -4,8 +4,10 @@ package opendeskphone.ota.v1;
 
 // The manifest of an Open Desk Phone OTA package: the first entry,
 // `manifest.binpb`, of a zip file whose other entries are the images, in the
-// order of `images`.  Fields are added, never renumbered.  A reader refuses a
-// package with an image whose target the reader does not know.
+// order of `images`.  For the Yealink T5 series: the first block, `manifest`,
+// of a `.rom` file whose other blocks hold the images.  Fields are added,
+// never renumbered.  A reader refuses a package with an image whose target
+// the reader does not know.
 message Manifest {
   // Models the package installs on, e.g., "B10".
   repeated Model models = 1;
@@ -30,7 +32,7 @@ message Version {
 }
 
 message Image {
-  // The zip entry that holds the image.
+  // The zip entry or `.rom` block that holds the image.
   string entry = 1;
   // Bytes of the image, uncompressed.
   uint64 size = 2;
@@ -41,6 +43,7 @@ message Image {
     Volume volume = 5;
     Loader loader = 6;
     MigrationProgram migration_program = 7;
+    KernelPart kernel_part = 8;
   }
 }
 
@@ -73,3 +76,14 @@ message Loader {}
 // the recovery system, which `odp-installer` runs on the phone.  Phones
 // never install the image.
 message MigrationProgram {}
+
+// A part of the kernel image that the phone assembles for its boot loader:
+// the entry stub, which goes in front of the kernel, the kernel itself, or
+// the device tree of one board.  The phone takes the stub, the kernel, and
+// the device tree of its board, and skips the other device trees.
+message KernelPart {
+  // The board the device tree is for, e.g., "t54w".  Empty: the kernel, or
+  // the stub.
+  string board = 1;
+  bool stub = 2;
+}

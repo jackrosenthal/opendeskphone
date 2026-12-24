@@ -24,6 +24,8 @@
 //!   model.
 //! - [`edge_b`]: the Edge B series, a slot family.
 //! - [`vvx`]: the Polycom VVX series, a slot family.
+//! - [`t5x`]: the Yealink T5 series, a slot family under stock's U-Boot,
+//!   whose files are `.rom`s.
 //!
 //! Never touched: `boot1`, `boot2`, the partition table, `nvdata` contents
 //! other than `/nvdata/opendeskphone/trial`.  Bootstrap (type 1) OTAs are
@@ -59,6 +61,7 @@ pub mod install;
 pub mod lock;
 pub mod ramboot;
 pub mod slots;
+pub mod t5x;
 pub mod trial;
 pub mod vvx;
 

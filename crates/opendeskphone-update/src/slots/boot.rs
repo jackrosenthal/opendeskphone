@@ -35,6 +35,9 @@ pub enum Boot {
     Good(Slot),
     /// A slot on trial.
     Trial(Slot),
+    /// A slot that stock's U-Boot started, on the Yealink T5 series.  The
+    /// kernel arguments do not tell whether the slot is on trial.
+    Bank(Slot),
     Recovery,
     /// A kernel received over XMODEM.
     Xmodem,
@@ -44,7 +47,7 @@ impl Boot {
     /// The slot running, for a slot boot.
     pub fn slot(self) -> Option<Slot> {
         match self {
-            Boot::Good(s) | Boot::Trial(s) => Some(s),
+            Boot::Good(s) | Boot::Trial(s) | Boot::Bank(s) => Some(s),
             Boot::Recovery | Boot::Xmodem => None,
         }
     }
@@ -72,7 +75,7 @@ impl Running {
             && match self.boot {
                 Boot::Good(_) => true,
                 Boot::Trial(s) => policy::confirmed(env) == s,
-                Boot::Recovery | Boot::Xmodem => false,
+                Boot::Bank(_) | Boot::Recovery | Boot::Xmodem => false,
             }
     }
 

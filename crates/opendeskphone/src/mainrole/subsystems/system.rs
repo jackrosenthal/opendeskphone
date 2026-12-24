@@ -640,6 +640,7 @@ pub(super) fn install(
         let stock = match family {
             SlotFamily::EdgeB => edge_b::is_stock_file(start),
             SlotFamily::Vvx => vvx::is_stock_file(start),
+            SlotFamily::T5x => opendeskphone_update::t5x::is_stock_file(start),
         };
         if stock && !allow_stock {
             return Err(stock_refusal("the file"));

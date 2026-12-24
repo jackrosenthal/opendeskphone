@@ -170,7 +170,7 @@ impl MtdInstaller {
             }
             _ => "",
         };
-        let p = slots::package_info(head, variant).map_err(|e| e.to_string())?;
+        let p = slots::package_info(self.model, head, variant).map_err(|e| e.to_string())?;
         Ok(ImageInfo {
             // A package names every model it installs on.
             model: match p.models.iter().any(|m| m == phone) {

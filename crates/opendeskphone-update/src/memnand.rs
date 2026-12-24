@@ -110,6 +110,23 @@ pub fn vvx(part: &str, revision: &str) -> MemNand {
     nand
 }
 
+/// A Yealink T5's partitions, with banks of `bank` blocks: 444 on the
+/// phones.
+pub fn t5x(bank: u32) -> MemNand {
+    let parts = [
+        ("ubl", 8),
+        ("trust", 4),
+        ("uboot", 8),
+        ("env", 4),
+        ("userenv", 4),
+        ("rfs", bank),
+        ("cfg", 102),
+        ("rfs2", bank),
+        ("klog", 6),
+    ];
+    MemNand::with_layout(2048, 128 * 1024, &parts, Vec::new())
+}
+
 /// Puts `flash` in an Edge B's mtd0, and in the boot state the bad blocks
 /// that the migration placed the copies from.
 pub fn put_mtd0(nand: &MemNand, flash: &odp_edge_b_boot::scan::Snapshot) {

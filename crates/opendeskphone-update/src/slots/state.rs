@@ -58,6 +58,9 @@ impl BootState {
 /// Returns whether a trial ended: `false` unless the running slot is the
 /// one on trial.
 pub fn confirm(mtd: &mut dyn Mtd, running: &Running) -> Result<bool> {
+    if let Boot::Bank(slot) = running.boot {
+        return crate::t5x::confirm(mtd, slot);
+    }
     let Boot::Trial(slot) = running.boot else {
         return Ok(false);
     };
@@ -93,6 +96,9 @@ pub fn request_recovery(mtd: &mut dyn Mtd) -> Result<()> {
 /// Seeds the `Update` topic at start-up: the running slot as its bank, and
 /// the trial from the boot state.
 pub fn seed_state(store: &Store, mtd: &mut dyn Mtd, running: &Running) {
+    if let Boot::Bank(slot) = running.boot {
+        return crate::t5x::seed_state(store, mtd, slot);
+    }
     let env = BootState::open(mtd).map(|s| s.env()).ok();
     let trial = match (running.boot, &env) {
         (Boot::Trial(slot), Some(env))

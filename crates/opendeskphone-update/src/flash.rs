@@ -17,7 +17,7 @@
 use std::io::Read;
 
 use eff::crc::Crc;
-use opendeskphone_hal::MtdPartition;
+use opendeskphone_hal::{MtdInfo, MtdPartition};
 
 use crate::error::{Result, UpdateError};
 
@@ -80,7 +80,7 @@ pub(crate) fn erase_all(
     Ok(())
 }
 
-fn read_full(r: &mut dyn Read, buf: &mut [u8]) -> std::io::Result<usize> {
+pub(crate) fn read_full(r: &mut dyn Read, buf: &mut [u8]) -> std::io::Result<usize> {
     let mut n = 0;
     while n < buf.len() {
         match r.read(&mut buf[n..]) {
@@ -93,6 +93,86 @@ fn read_full(r: &mut dyn Read, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(n)
 }
 
+/// Programs whole blocks into an erased partition's good blocks, in order.
+pub(crate) struct Programmer<'a> {
+    part: &'a mut dyn MtdPartition,
+    info: MtdInfo,
+    on_failure: OnBlockFailure,
+    check: Vec<u8>,
+    off: u64,
+    skipped: u32,
+}
+
+impl<'a> Programmer<'a> {
+    pub fn new(part: &'a mut dyn MtdPartition, on_failure: OnBlockFailure) -> Result<Self> {
+        let info = part.info().clone();
+        let (bs, page) = (info.erase_size as usize, info.write_size as usize);
+        if bs == 0 || page == 0 || bs % page != 0 {
+            return Err(UpdateError::Layout(format!(
+                "{}: unusable geometry",
+                info.name
+            )));
+        }
+        Ok(Programmer {
+            part,
+            check: vec![0; bs],
+            info,
+            on_failure,
+            off: 0,
+            skipped: 0,
+        })
+    }
+
+    /// Programs `buf`, a whole block, into the next good block that takes it,
+    /// and reads the block back.
+    pub fn block(&mut self, buf: &[u8]) -> Result<()> {
+        let (bs, page) = (self.info.erase_size as u64, self.info.write_size as usize);
+        // Stock leaves trailing 0xff unprogrammed and rounds up to a page.
+        let used = buf.iter().rposition(|b| *b != 0xff).map_or(0, |p| p + 1);
+        let used = used.div_ceil(page) * page;
+        loop {
+            let off = self.off;
+            if off + bs > self.info.size {
+                return Err(UpdateError::Layout(format!(
+                    "{}: out of good blocks with data left to write",
+                    self.info.name
+                )));
+            }
+            self.off += bs;
+            if self.part.is_bad(off)? {
+                self.skipped += 1;
+                continue;
+            }
+            let attempt = (|| -> Result<()> {
+                if used > 0 {
+                    self.part.write(off, &buf[..used])?;
+                }
+                // The whole block must read back as data followed by 0xff.
+                self.part.read(off, &mut self.check)?;
+                if self.check != buf {
+                    return Err(UpdateError::Verify(format!(
+                        "{}: block at {off:#x} reads back wrong",
+                        self.info.name
+                    )));
+                }
+                Ok(())
+            })();
+            match (attempt, self.on_failure) {
+                (Ok(()), _) => return Ok(()),
+                (Err(e), OnBlockFailure::Fail) => return Err(e),
+                (Err(e), OnBlockFailure::MarkBad) => {
+                    log::warn!("{e}; marking the block bad");
+                    // Leave no stale data for a JFFS2 scan of a block the
+                    // kernel might still read if the mark does not stick.
+                    let _ = self.part.erase(off);
+                    self.part.mark_bad(off)?;
+                    self.skipped += 1;
+                }
+            }
+        }
+    }
+}
+
 /// Programs `len` bytes into the (erased) partition: first `head`, then
 /// the rest from `reader`.  Returns the number of bad blocks skipped.
 pub(crate) fn program(
@@ -103,20 +183,11 @@ pub(crate) fn program(
     on_failure: OnBlockFailure,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<u32> {
-    let info = part.info().clone();
-    let (bs, page) = (info.erase_size as usize, info.write_size as usize);
-    if bs == 0 || page == 0 || bs % page != 0 {
-        return Err(UpdateError::Layout(format!(
-            "{}: unusable geometry",
-            info.name
-        )));
-    }
+    let mut blocks = Programmer::new(part, on_failure)?;
+    let bs = blocks.info.erase_size as usize;
     let mut buf = vec![0xffu8; bs];
-    let mut check = vec![0u8; bs];
     let mut head = head;
     let mut done = 0u64;
-    let mut off = 0u64;
-    let mut skipped = 0u32;
     while done < len {
         // Next block's worth of image data.
         let n = (len - done).min(bs as u64) as usize;
@@ -126,63 +197,15 @@ pub(crate) fn program(
         if read_full(reader, &mut buf[from_head..n])? != n - from_head {
             return Err(UpdateError::Image(format!(
                 "image ends early while writing {}",
-                info.name
+                blocks.info.name
             )));
         }
-        // Stock leaves trailing 0xff unprogrammed and rounds up to a page.
-        let used = buf[..n]
-            .iter()
-            .rposition(|b| *b != 0xff)
-            .map_or(0, |p| p + 1);
-        let used = used.div_ceil(page) * page;
         buf[n..].fill(0xff);
-        // Place it in the next good block that takes it.
-        loop {
-            if off + bs as u64 > info.size {
-                return Err(UpdateError::Layout(format!(
-                    "{}: out of good blocks with {} bytes left to write",
-                    info.name,
-                    len - done
-                )));
-            }
-            if part.is_bad(off)? {
-                skipped += 1;
-                off += bs as u64;
-                continue;
-            }
-            let attempt = (|| -> Result<()> {
-                if used > 0 {
-                    part.write(off, &buf[..used])?;
-                }
-                // The whole block must read back as data followed by 0xff.
-                part.read(off, &mut check)?;
-                if check != buf {
-                    return Err(UpdateError::Verify(format!(
-                        "{}: block at {off:#x} reads back wrong",
-                        info.name
-                    )));
-                }
-                Ok(())
-            })();
-            match (attempt, on_failure) {
-                (Ok(()), _) => break,
-                (Err(e), OnBlockFailure::Fail) => return Err(e),
-                (Err(e), OnBlockFailure::MarkBad) => {
-                    log::warn!("{e}; marking the block bad");
-                    // Leave no stale data for a JFFS2 scan of a block the
-                    // kernel might still read if the mark does not stick.
-                    let _ = part.erase(off);
-                    part.mark_bad(off)?;
-                    skipped += 1;
-                    off += bs as u64;
-                }
-            }
-        }
-        off += bs as u64;
+        blocks.block(&buf)?;
         done += n as u64;
         progress(done, len);
     }
-    Ok(skipped)
+    Ok(blocks.skipped)
 }
 
 /// Reads `len` image bytes back with bad-block skipping, as boot2 will,
