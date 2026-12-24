@@ -18,6 +18,7 @@ object = { version = "0.41", default-features = false, features = ["read_core", 
 odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
 odp-boot0 = { path = "../../boot/boot0" }
 opendeskphone-ht5xx-image = { path = "../opendeskphone-ht5xx-image" }
+opendeskphone-yealink-image = { path = "../opendeskphone-yealink-image" }
 odp-smol-image = { path = "../odp-smol-image" }
 odp-vvx-boot = { path = "../../boot/vvx-boot", features = ["std"] }
 opendeskphone-ota = { path = "../opendeskphone-ota", features = ["write"] }

@@ -74,6 +74,21 @@
 //!
 //! The VVX 500's package adds `kernel-fx03056.uimage` the same way, for the
 //! boards with the VVX 400's panel.
+//!
+//! Yealink's T53 thru T57W take a `.rom` from the stock updater.  The large
+//! `app` block of the stock file is a ROM of its own, under the AES, which
+//! `yealink pack --nested` builds:
+//!
+//! ```text
+//! opendeskphone-image yealink pack --nested --version 96.87.0.20 \
+//!     --block nand_raw:8:lzma:rfs=ubi.img --out app.rom
+//! opendeskphone-image yealink pack --version 96.87.0.20 \
+//!     --block tool:0:none:version=installer.elf --block nand_oob:10:none:app=app.rom \
+//!     --out T54W.rom
+//! ```
+//!
+//! `yealink info` and `yealink unpack` check a file, the stock one included;
+//! `yealink repack` rebuilds one with blocks replaced or dropped.
 
 mod d80;
 mod date;
@@ -82,6 +97,7 @@ mod ht5xx;
 mod kernel;
 mod package;
 mod vvx;
+mod yealink;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use eff::envelope::{self, EffHeader};
@@ -142,6 +158,9 @@ enum Cmd {
     /// The Polycom VVX series' images: boot image, kernel uImage
     #[command(subcommand)]
     Vvx(vvx::VvxCmd),
+    /// Yealink T53, T54, and T57 series' images: <model>.rom
+    #[command(subcommand)]
+    Yealink(yealink::YealinkCmd),
     /// Images and their targets -> Open Desk Phone OTA package (zip)
     Package(package::Package),
 }
@@ -344,7 +363,7 @@ enum ImageCmd {
     },
 }
 
-fn parse_u32(s: &str) -> Result<u32, String> {
+pub(crate) fn parse_u32(s: &str) -> Result<u32, String> {
     let r = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
         Some(h) => u32::from_str_radix(h, 16),
         None => s.parse(),
@@ -850,6 +869,7 @@ fn main() {
         Cmd::Ht5xx(c) => ht5xx::run(c),
         Cmd::EdgeB(c) => edge_b::run(c),
         Cmd::Vvx(c) => vvx::run(c),
+        Cmd::Yealink(c) => yealink::run(c),
         Cmd::Package(p) => package::run(p),
     };
     if let Err(e) = res {

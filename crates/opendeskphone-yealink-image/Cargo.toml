@@ -1,0 +1,24 @@
+[package]
+name = "opendeskphone-yealink-image"
+description = "Open Desk Phone: Yealink's .rom firmware format (the T53, T54, and T57 families): the container, its ciphers, and the ROM nested in its app block"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = ["std"]
+# Compressing LZMA blocks, and the reader that streams a ROM from any
+# `std::io::Read`.
+std = ["lzma-rust2/std", "lzma-rust2/encoder"]
+# Ciphering UBIFS nodes, for other crates' tests.
+testing = []
+
+[dependencies]
+aes = "0.9"
+crc = "3.4"
+lzma-rust2 = { version = "0.27", default-features = false }
+
+[dev-dependencies]
+sha2.workspace = true

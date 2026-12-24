@@ -634,3 +634,250 @@ fn vvx_kernel_image() {
     assert!(!success && text.contains("a partition takes"), "{text}");
     ok(&[&args("VVX400", &big)[..], &["--recovery"]].concat());
 }
+
+#[test]
+fn yealink_rom() {
+    use opendeskphone_yealink_image::{HEADER_LEN, Header, Rom, TRAILER_LEN, Text};
+
+    let s = Scratch::new("yealink");
+    let (tool_elf, ubi, loader) = (s.path("tool"), s.path("ubi.img"), s.path("loader.img"));
+    let elf = arm_elf(0x8000_0000, &[0xea; 3000]);
+    let ubi_img: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
+    let loader_img = vec![0x5a; 7000];
+    std::fs::write(&tool_elf, &elf).unwrap();
+    std::fs::write(&ubi, &ubi_img).unwrap();
+    std::fs::write(&loader, &loader_img).unwrap();
+    let (app, rom, dir) = (s.path("app.rom"), s.path("T54W.rom"), s.path("out"));
+
+    // The nested ROM, then the file around it; the same input gives the
+    // same file.
+    let nested = [
+        "yealink",
+        "pack",
+        "--nested",
+        "--version",
+        "96.87.0.20",
+        "--block",
+        &format!("tool:0:none:version={tool_elf}"),
+        "--block-version",
+        "version=96.0.0.10",
+        "--block",
+        &format!("nand_raw:8:lzma:rfs={ubi}"),
+        "--block",
+        &format!("nand_raw:1:cypher3:bootloader={loader}"),
+        "--block-version",
+        "bootloader=96.1.1.11",
+        "--out",
+        &app,
+    ];
+    let text = ok(&nested);
+    assert!(
+        text.contains("T54W 96.87.0.20, AES-256, 3 blocks"),
+        "{text}"
+    );
+    ok(&nested);
+    let app_again = std::fs::read(s.path("app.rom")).unwrap();
+    ok(&[&nested[..nested.len() - 2], &["--out", &s.path("app2.rom")]].concat());
+    assert_eq!(app_again, std::fs::read(s.path("app2.rom")).unwrap());
+
+    let file = [
+        "yealink",
+        "pack",
+        "--version",
+        "96.87.0.20",
+        "--block",
+        &format!("tool:0:none:version={tool_elf}"),
+        "--block-version",
+        "version=96.0.0.10",
+        "--block",
+        &format!("nand_oob:10:none:app={app}"),
+        "--out",
+        &rom,
+    ];
+    let text = ok(&file);
+    assert!(
+        text.contains("T54W 96.87.0.20, CYPHER3, 2 blocks"),
+        "{text}"
+    );
+    let packed = std::fs::read(&rom).unwrap();
+    let parsed = Rom::parse(&packed).unwrap();
+    let mut want = Header::t5x("96.87.0.20").unwrap();
+    want.blocks = 2;
+    want.length = (packed.len() - HEADER_LEN - TRAILER_LEN) as u32;
+    assert_eq!(parsed.header, want);
+    assert_eq!(parsed.trailer, vec![0; TRAILER_LEN]);
+
+    let info = ok(&["yealink", "info", &rom]);
+    for want in [
+        "T54W.rom: T54W (device 0x60; also 0x61, 0x5f, 0x8e), OEM NULL, version 96.87.0.20, flags 0x2a, CYPHER3, 2 blocks",
+        "  version: tool, id 0, version 96.0.0.10, cipher none, 0xc0c bytes\n",
+        "  app: nand_oob, id 10, version 96.87.0.20, cipher none",
+        "a ROM of its own:\n",
+        "T54W (device 0x60; also 0x61, 0x5f, 0x8e), OEM NULL, version 96.87.0.20, flags 0x2a, AES-256, 3 blocks",
+        "    rfs: nand_raw, id 8, version 96.87.0.20, cipher lzma",
+        "0x186a0 unpacked\n",
+        "    bootloader: nand_raw, id 1, version 96.1.1.11, cipher cypher3, 0x1b58 bytes\n",
+        "trailer: 0x200 bytes\n",
+    ] {
+        assert!(info.contains(want), "missing {want:?} in\n{info}");
+    }
+
+    // The blocks come back out through their ciphers, and a nested ROM's
+    // as the block stores it too.
+    let text = ok(&["yealink", "unpack", &rom, "--out", &dir]);
+    assert!(
+        text.contains(&format!("0x186a0 unpacked -> {dir}/app/rfs.bin")),
+        "{text}"
+    );
+    for (file, want) in [
+        ("version.bin", &elf[..]),
+        ("app.bin", &app_again[..]),
+        ("app/version.bin", &elf[..]),
+        ("app/rfs.bin", &ubi_img[..]),
+        ("app/bootloader.bin", &loader_img[..]),
+    ] {
+        let got = std::fs::read(Path::new(&dir).join(file)).unwrap();
+        assert_eq!(got, want, "{file}");
+    }
+    let nested = Path::new(&dir).join("app.bin");
+    ok(&["yealink", "info", nested.to_str().unwrap()]);
+
+    // Rebuilt without changes, the file is the same; with changes, as asked.
+    ok(&["yealink", "repack", &rom, "--out", &s.path("again.rom")]);
+    assert_eq!(std::fs::read(s.path("again.rom")).unwrap(), packed);
+    std::fs::write(s.path("newtool"), b"new tool").unwrap();
+    let text = ok(&[
+        "yealink",
+        "repack",
+        &rom,
+        "--replace",
+        &format!("version={}", s.path("newtool")),
+        "--drop",
+        "app",
+        "--block-version",
+        "version=96.0.0.11",
+        "--version",
+        "96.87.0.21",
+        "--out",
+        &s.path("new.rom"),
+    ]);
+    assert!(
+        text.contains("T54W 96.87.0.21, CYPHER3, 1 blocks"),
+        "{text}"
+    );
+    let new = Rom::parse(&std::fs::read(s.path("new.rom")).unwrap()).unwrap();
+    assert_eq!(new.blocks.len(), 1);
+    assert_eq!(new.blocks[0].decode().unwrap(), b"new tool");
+    assert_eq!(new.blocks[0].header.version.to_string(), "96.0.0.11");
+    assert_eq!(new.header.version.to_string(), "96.87.0.21");
+    assert_eq!(new.trailer.len(), TRAILER_LEN);
+
+    // What the options refuse.
+    for (args, want) in [
+        (
+            vec![
+                "yealink",
+                "pack",
+                "--version",
+                "96.87.0.20",
+                "--block",
+                "firmware:0:none:x=f",
+                "--out",
+                &rom,
+            ],
+            "bad --block",
+        ),
+        (
+            vec![
+                "yealink",
+                "pack",
+                "--version",
+                "96.87.0.20",
+                "--block",
+                "tool:0:des:x=f",
+                "--out",
+                &rom,
+            ],
+            "bad --block",
+        ),
+        (
+            vec![
+                "yealink",
+                "pack",
+                "--version",
+                "96.87.0.20",
+                "--block",
+                "tool:0:none:x",
+                "--out",
+                &rom,
+            ],
+            "bad --block",
+        ),
+        (
+            vec![
+                "yealink",
+                "repack",
+                &rom,
+                "--replace",
+                "nope=f",
+                "--out",
+                &rom,
+            ],
+            "no block \"nope\"",
+        ),
+        (
+            vec!["yealink", "repack", &rom, "--drop", "nope", "--out", &rom],
+            "no block of that name",
+        ),
+        (
+            vec![
+                "yealink",
+                "repack",
+                &rom,
+                "--block-version",
+                "nope=1",
+                "--out",
+                &rom,
+            ],
+            "no block of that name",
+        ),
+        (
+            vec![
+                "yealink",
+                "pack",
+                "--version",
+                "96.87.0.20",
+                "--block",
+                &format!("tool:0:none:version={tool_elf}"),
+                "--block-version",
+                "version",
+                "--out",
+                &rom,
+            ],
+            "bad --block-version",
+        ),
+    ] {
+        let (success, text) = tool(&args);
+        assert!(!success && text.contains(want), "{args:?}: {text}");
+    }
+
+    // A corrupt file, and a block whose name would not stay in the directory.
+    let mut bad = packed.clone();
+    bad[0x80 + 0x80] ^= 0xff;
+    std::fs::write(s.path("bad.rom"), &bad).unwrap();
+    let (success, text) = tool(&["yealink", "info", &s.path("bad.rom")]);
+    assert!(
+        !success && text.contains("block version: checksum"),
+        "{text}"
+    );
+    let mut evil = parsed.clone();
+    evil.blocks[0].header.name = Text::new("../evil").unwrap();
+    evil.blocks.truncate(1);
+    std::fs::write(s.path("evil.rom"), evil.encode().unwrap()).unwrap();
+    let (success, text) = tool(&["yealink", "unpack", &s.path("evil.rom"), "--out", &dir]);
+    assert!(
+        !success && text.contains("block name \"../evil\" is not a file name"),
+        "{text}"
+    );
+    assert!(!Path::new(&s.path("evil.bin")).exists());
+}

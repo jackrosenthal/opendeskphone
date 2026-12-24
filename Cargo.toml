@@ -51,6 +51,7 @@ members = [
     "crates/opendeskphone-web",
     "crates/opendeskphone-web-auth",
     "crates/opendeskphone-web-services",
+    "crates/opendeskphone-yealink-image",
     "crates/test-inputs",
     "xtask",
     # odp-smol, the bare-metal OS: the crates that build and test on the

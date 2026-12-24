@@ -4221,6 +4221,7 @@ dependencies = [
  "opendeskphone-ota",
  "opendeskphone-recovery",
  "opendeskphone-state",
+ "opendeskphone-yealink-image",
  "sha1 0.11.0",
  "tar",
  "test-inputs",
@@ -4616,6 +4617,16 @@ dependencies = [
  "serde",
  "ureq",
  "zstd",
+]
+
+[[package]]
+name = "opendeskphone-yealink-image"
+version = "3.4.4"
+dependencies = [
+ "aes 0.9.4",
+ "crc",
+ "lzma-rust2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
