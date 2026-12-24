@@ -104,6 +104,21 @@ The DSP image is `/lib/firmware/polycom-vpm-<image>.bin`, where `<image>` is the
 
 The root file system of the VVX 250, 301, 311, 350, 401, 411, 450, 500, and 600 also carries the model's Opus image, which runs Opus in place of G.729 and iLBC.  The device tree names the default image, and `dphone` loads the Opus image through the remoteproc's `firmware` attribute when `audio.opus_dsp_image` is on.  `vvxOpusImages` in `nix/dsp-firmware.nix` pairs each default image with the image's Opus image.
 
+## The T5x series' image
+
+The Yealink T5x models share one image, `nix build .#rom-t5x`: a `.rom` file in Yealink's format, which stock firmware and Open Desk Phone both install.  The file holds these blocks:
+
+| Block | Contents |
+| --- | --- |
+| `version` | `odp-t5x-install`, the program that stock firmware runs to install the file |
+| `manifest` | The models, the version, and the checksums of the blocks below |
+| `stub` | The entry stub (`boot/t5x-stub`), which runs before the kernel |
+| `kernel` | The `zImage`, with the early stage `odp-t5x-early` in the initramfs |
+| `dtb-<board>` | Each model's device tree, e.g., `dtb-t54w` |
+| `rootfs` | The root file system, with the D80's firmware binary, shell, and utilities |
+
+The ringtones and alarm tones are in Opus, because stock version 96.84 holds the whole file in RAM during the installation, and has room for about 32 MB.
+
 ## Cargo workspace
 
 `nix develop` opens a shell with the Nix build's Rust toolchain, the targets for the phone and for WebAssembly, and the other tools that the build scripts and the web frontend need.
@@ -124,15 +139,15 @@ cargo build --release -p opendeskphone --target arm-unknown-linux-musleabi --no-
 
 ### Phone families
 
-The `dphone` binary is built in three ways, selected by the cargo features `touch` and `d80` of the `opendeskphone` crate:
+The `dphone` binary is built in three ways, selected by the cargo features `touch`, `d80`, and `t5x` of the `opendeskphone` crate:
 
 | Build | Cargo arguments | Models |
 | --- | --- | --- |
 | Without the touch skin | `--no-default-features --features web` | The D40 thru D70 and the Edge B series |
 | With the touch skin | `--no-default-features --features web,touch` | The same, and the VVX series |
-| Every model | none: `d80` is a default feature | The same, and the D80 |
+| Every model | none: `d80` and `t5x` are default features | The same, the D80, and the Yealink T5x series |
 
-The D80's image has the third build, compiled for the D80's processor:
+The D80's and the T5x's images have the third build, compiled for ARMv7:
 
 ```sh
 cargo build --release -p opendeskphone --target armv7-unknown-linux-musleabihf

@@ -29,7 +29,7 @@ export default defineConfig({
     starlight({
       title: "Open Desk Phone",
       description:
-        "Open firmware for the Digium D series, Poly Edge B series, and Polycom VVX series desk phones and four Grandstream ATAs, and Open DPMA, the module for Asterisk that provisions phones over DPMA.",
+        "Open firmware for the Digium D series, Poly Edge B series, Polycom VVX series, and Yealink T5x series desk phones and four Grandstream ATAs, and Open DPMA, the module for Asterisk that provisions phones over DPMA.",
       // The boot screen's logo (assets/art/splash.svg), with the type as
       // outlines; "Open" is dark on the light theme.
       logo: { light: "./src/assets/logo-light.svg", dark: "./src/assets/logo-dark.svg", replacesTitle: true },

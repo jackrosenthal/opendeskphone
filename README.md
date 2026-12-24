@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="The Digium D40, D50, D60, D65, D70, and D80, the Poly Edge B30, and the Polycom VVX 300 and VVX 400 running Open Desk Phone, at their true relative sizes" src=".github/readme/phones.webp">
+  <img alt="The Digium D40, D50, D60, D65, D70, and D80, the Poly Edge B30, the Polycom VVX 300 and VVX 400, and the Yealink T54W, T57W, T53W, and T53C running Open Desk Phone, at their true relative sizes" src=".github/readme/phones.webp">
 </p>
 
 <p align="center">
@@ -34,9 +34,10 @@ Open Desk Phone is open-source firmware that replaces the stock firmware of desk
 | Digium D series desk phones | D40, D45, D50, D60, D62, D65, D70, and D80 | [Installer](#install), or a [firmware update](#digium-d-series) |
 | Poly Edge B series desk phones | B10, B20, and B30 | [Installer](#install) |
 | Polycom VVX series desk phones | VVX 101, 150, 201, 250, 300, 301, 310, 311, 350, 400, 401, 410, 411, 450, 500, and 600 | [Installer](#install) |
+| Yealink T5x series desk phones | T53, T53C, T53W, T54, T54W, T57, and T57W | [Installer](#install), or a [firmware update](#yealink-t5x-series) |
 | Grandstream ATAs | HT502, HT503, GXW4004, and GXW4008 | [Installer](#install), or a [firmware update](#atas) |
 
-Open Desk Phone is not affiliated with or endorsed by Digium, Sangoma, Poly, Polycom, or Grandstream.
+Open Desk Phone is not affiliated with or endorsed by Digium, Sangoma, Poly, Polycom, Yealink, or Grandstream.
 
 On Asterisk, phones can be provisioned over DPMA.  Open Desk Phone includes an [open-source DPMA re-write](#open-dpma) in this repository.  Without DPMA provisioning, Open Desk Phone can work like a standard SIP phone, with accounts added in the web interface.
 
@@ -83,6 +84,14 @@ To go back to stock firmware, upload Poly's firmware file for the model on the *
 The VVX series installs Open Desk Phone only with the installer, which downloads `<version>_<model>_firmware.zip` for the model, e.g., `<version>_VVX400_firmware.zip`.  See [VVX series installation](https://opendeskphone.org/#vvx-series-installation).
 
 A VVX cannot go back to stock firmware from Open Desk Phone.  The installer keeps a backup of the phone's boot flash and stock data on the computer.
+
+### Yealink T5x series
+
+Check the phone's firmware version first, and don't update the stock firmware before the installation.  Stock versions 96.86.0.20 and later bring a boot loader that does not start Open Desk Phone, and the boot loader stays after a downgrade.
+
+Download `<version>_T5X_firmware.rom`, one file for every model, from [Releases](https://github.com/jackrosenthal/opendeskphone/releases), and upload the file under **Settings** > **Upgrade** in the stock web interface.  See [T5x series installation](https://opendeskphone.org/#t5x-series-installation) for the supported stock versions.
+
+To go back to stock firmware, upload Yealink's `.rom` file for the model on the **System** page of the phone's web interface.
 
 ### ATAs
 
@@ -149,7 +158,7 @@ systemctl restart asterisk
   </picture>
 </p>
 
-Open Desk Phone includes a web interface in the firmware which manages calls, Bluetooth headsets (D65, D80, and VVX 600), alarms, apps, and firmware, and can mirror the phone screen, with keys you can click to operate the phone.
+Open Desk Phone includes a web interface in the firmware which manages calls, Bluetooth headsets (D65, D80, VVX 600, and T5x series), alarms, apps, and firmware, and can mirror the phone screen, with keys you can click to operate the phone.
 
 ## Apps
 

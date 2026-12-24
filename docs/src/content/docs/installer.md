@@ -8,6 +8,7 @@ description: Install Open Desk Phone on the phones and ATAs on your network with
 - Digium D40, D45, D50, D60, D62, D65, D70, and D80
 - Poly Edge B10, B20, and B30
 - Poly VVX 101, 150, 201, 250, 300, 301, 310, 311, 350, 400, 401, 410, 411, 450, 500, and 600 on UC Software 5.9.8
+- Yealink T53, T53C, T53W, T54, T54W, T57, and T57W on a [supported stock version](/#stock-versions)
 - Grandstream HT502, HT503, GXW4004, and GXW4008
 
 ## Download

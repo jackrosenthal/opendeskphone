@@ -131,6 +131,36 @@ From a slot, the file goes into the other slot's root volume, and the next resta
 
 The loader's block keeps `vvx-boot0`, which boots the stock kernel in [stock mode](vvx-loader.md#stock-mode), and a `bootblock.ld` replaces the loader with stock U-Boot.  A file without a `BootRom` element needs a stock kernel in flash already.
 
+## Yealink T5x series
+
+The T5x series has two banks under stock's boot loader, U-Boot, which Open Desk Phone never replaces.  Bank A is the partition `rfs`, and bank B is `rfs2`.  The variable `fwup_sys_mode` in the partition `userenv` selects the bank.  Each bank is a UBI device with two volumes: `rootfs`, from which U-Boot loads `/uImage`, and `odp`, the root file system.
+
+### Installation from stock
+
+Stock firmware runs the program in the `.rom` file, `odp-t5x-install`, as root.  The program writes the bank that stock does not run from, picks the device tree by the hardware version that U-Boot passes to the kernel, and selects the new bank on trial.  The program also copies the radios' firmware files from stock's root file system to `/config/opendeskphone/firmware`.  For the stock versions that run the program, see [Stock versions](/#stock-versions).
+
+### T5x trial boot
+
+A trial on the T5x gets one boot, because U-Boot does not count boots.  The entry stub (`boot/t5x-stub`) runs before the kernel, marks the trial as started, selects the other bank again, and arms the watchdog.  Any restart before the confirmation therefore returns to the other bank, e.g., after a kernel that hangs.  The early stage (`crates/odp-t5x-early`) starts a trial that the stub could not.
+
+### U-Boot's environment
+
+U-Boot versions from 2.6.10 on, which come with stock 96.86.0.20 and later, can encrypt `env` and `userenv`, and keep a second copy of each in the next good block.  The second copy counts only when the first one is corrupt.  `crates/odp-t5x-boot/src/block.rs` has the format.
+
+Open Desk Phone reads both forms and both copies by U-Boot's rules, and writes `userenv` in the form that the phone has.  A second copy is written only on a phone that has one, or whose `userenv` is encrypted, and always after the first copy, so that a power cut leaves one of the two whole.  For example, a phone with U-Boot 2.6.0.9 keeps one plain copy.
+
+When no copy can be read, an install creates a new `userenv`, from the variables that stock has in RAM if there are any.
+
+### Settings storage
+
+nvdata is `/config/opendeskphone/nvdata`, in stock's UBIFS volume `config`, which holds stock's settings too.  When the volume cannot be mounted, or has no room, the settings live in RAM until the next restart, and the web interface says why.  A factory reset then formats the volume, which erases stock's settings and certificates too.
+
+### Returning a T5x to stock
+
+The web interface and `dphone update install` take Yealink's `.rom` file for the model.  The updater writes the block `rfs` to the other bank and selects the bank without a trial.  The updater skips every other block, above all `bootloader`, whose U-Boot starts only signed banks.
+
+When neither bank starts, U-Boot's [recovery](/#recovery) installs stock firmware over TFTP.
+
 ## Bank management
 
 ### `dphone update status`
@@ -139,4 +169,4 @@ The boot loader checks only the header and the first words of the kernel, so the
 
 ### `dphone update switch-bank`
 
-`switch-bank` selects a bank without writing an image, e.g., to return to the stock firmware that the first installation left in the other bank.
+`switch-bank` selects a bank without writing an image, e.g., to return to the stock firmware that the first installation left in the other bank.  The command works on the D40 thru D70 only.

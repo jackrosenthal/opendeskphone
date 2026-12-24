@@ -1,6 +1,6 @@
 ---
 title: "Open Desk Phone"
-description: Open firmware for the Digium D series, Poly Edge B series, and Polycom VVX series desk phones and four Grandstream ATAs, and Open DPMA, the module for Asterisk that provisions phones over DPMA.
+description: Open firmware for the Digium D series, Poly Edge B series, Polycom VVX series, and Yealink T5x series desk phones and four Grandstream ATAs, and Open DPMA, the module for Asterisk that provisions phones over DPMA.
 ---
 
 import PhoneTurntable from '../../components/PhoneTurntable.astro';
@@ -16,14 +16,15 @@ Open Desk Phone is open-source firmware that replaces the stock firmware of desk
 | Digium D series desk phones | D40, D45, D50, D60, D62, D65, D70, and D80 | [Installer](installer.md), or a [firmware update](#d-series-installation) |
 | Poly Edge B series desk phones | B10, B20, and B30 | [Installer](installer.md) |
 | Polycom VVX series desk phones | VVX 101, 150, 201, 250, 300, 301, 310, 311, 350, 400, 401, 410, 411, 450, 500, and 600 | [Installer](installer.md) |
+| Yealink T5x series desk phones | T53, T53C, T53W, T54, T54W, T57, and T57W | [Installer](installer.md), or a [firmware update](#t5x-series-installation) |
 | Grandstream ATAs | HT502, HT503, GXW4004, and GXW4008 | [Installer](installer.md), or a [firmware update](#ata-installation) |
 
-Open Desk Phone is an independent project and is not affiliated with or endorsed by Digium, Sangoma, Poly, Polycom, or Grandstream.
+Open Desk Phone is an independent project and is not affiliated with or endorsed by Digium, Sangoma, Poly, Polycom, Yealink, or Grandstream.
 
 ## Features
 
 - **Apps.**  Apps are WebAssembly components that target the phone's [app interface](app-sdk/index.md).  Each app runs in a sandbox with only the phone interfaces that the app's code calls.  With Open DPMA, apps can store data on the PBX that every phone shares.  The stock firmware's JavaScript apps do not run on Open Desk Phone.
-- **Themes.**  On the D60, D62, D65, D80, VVX 250, VVX 350, VVX 400 series, VVX 450, VVX 500, and VVX 600, a theme pairs a wallpaper with a color palette for every screen.  With Open DPMA, a user's theme follows the user to other phones and survives a factory reset.
+- **Themes.**  On the D60, D62, D65, D80, VVX 250, VVX 350, VVX 400 series, VVX 450, VVX 500, VVX 600, T53C, T54, T54W, T57, and T57W, a theme pairs a wallpaper with a color palette for every screen.  With Open DPMA, a user's theme follows the user to other phones and survives a factory reset.
 - **Web interface.**  Beyond the stock settings, the web interface manages calls, Bluetooth devices, and alarms, and mirrors the phone's screen.
 - **Shell access.**  A root shell is available over SSH, on a serial console on the EHS port, and in the web interface.
 
@@ -31,7 +32,7 @@ Open Desk Phone is an independent project and is not affiliated with or endorsed
 
 The installer, [`odp-installer`](installer.md), finds the devices on your network and installs Open Desk Phone on the ones you select.  Download the installer for your computer from the [releases page](https://github.com/jackrosenthal/opendeskphone/releases), and run it on a computer on the devices' network.
 
-The D series and the ATAs also install Open Desk Phone as a firmware update from stock firmware.  The Edge B and VVX series install only with the installer.
+The D series, the T5x series, and the ATAs also install Open Desk Phone as a firmware update from stock firmware.  The Edge B and VVX series install only with the installer.
 
 ## D series installation
 
@@ -70,6 +71,53 @@ The stock firmware of the VVX series does not install Open Desk Phone as a firmw
 After the installation, the web interface's default password is `789`.  The phone keeps no settings from stock firmware.
 
 To return to stock firmware, upload Poly's firmware file for the model, e.g., `3111-46157-002.sip.ld` for the VVX 400, on the **System** page of the web interface, and confirm the install.  Stock firmware then starts with the stock defaults.  The installer also keeps a backup of the phone's boot flash and stock data on the computer.
+
+## T5x series installation
+
+One file, `<version>_T5X_firmware.rom`, installs Open Desk Phone on every model of the series.  Open Desk Phone has been tested on a T54W that ran stock version 96.84.0.125.  The support for the other six models comes from Yealink's firmware files, and has not been tested on a phone.
+
+### Stock versions
+
+Check the firmware version in the stock web interface before you install, and don't update the stock firmware first:
+
+| Stock version | Installation |
+| --- | --- |
+| 96.84, 96.85.0.5, and 96.86.0.5 | The phone installs Open Desk Phone. |
+| 96.86.0.20 to 96.86.0.81 | The phone accepts the file, but Open Desk Phone does not start. |
+| 96.87 | The phone refuses the file. |
+
+Versions 96.86.0.20 and later bring a new boot loader, which starts only systems that Yealink signed.  A downgrade of the firmware keeps the new boot loader, so Open Desk Phone does not start on a phone that ever ran 96.86.0.20 or later.
+
+On some models, the version starts with another number, e.g., 95.84.0.95 on a T53W.  Compare the numbers after the first.
+
+### Web interface
+
+Keep the phone's network cable connected during the installation.
+
+1. Download `<version>_T5X_firmware.rom` from the [releases page](https://github.com/jackrosenthal/opendeskphone/releases).
+2. Log in to the phone's web interface.  The default user name and password are both `admin`.
+3. Open **Settings** > **Upgrade**.
+4. Upload the file under **Upgrade Firmware**.
+
+The phone restarts into Open Desk Phone.  Stock firmware stays on the phone until the next firmware installation, and the phone returns to stock firmware if Open Desk Phone does not come up with a network address within five minutes.  Open Desk Phone never replaces the phone's boot loader.
+
+After the installation, the web interface's default password is `789`.  The phone keeps no settings from stock firmware.
+
+### Return to stock firmware
+
+Upload Yealink's `.rom` file for the model on the **System** page of the web interface, and confirm the install.
+
+If you want to install Open Desk Phone again later, keep the stock firmware on one of the versions that [install Open Desk Phone](#stock-versions).
+
+### Recovery
+
+When the phone starts neither Open Desk Phone nor stock firmware, the boot loader can install stock firmware from a TFTP server.  The recovery erases the phone's settings.
+
+1. Get the recovery files for the model from your Yealink reseller: `<name>.bin`, `<name>.rfs`, and `<name>.rom`.  `<name>` is `T53`, `T53W`, `T54W` (also for the T54), or `T57W` (also for the T57).  For `<name>.rom`, use a stock version that [installs Open Desk Phone](#stock-versions), since a newer file replaces the boot loader.
+2. Connect a computer to the phone's network, give the computer the address `192.168.0.23` with the netmask `255.255.0.0`, and serve the files with a TFTP server.
+3. Unplug the phone's power.  Hold the speakerphone key while you plug the power back in, until a menu appears.
+4. Select **TFTP**, and press OK to accept the addresses.  The phone takes the address `192.168.0.100`.
+5. Keep the TFTP server running until stock firmware has started.
 
 ## ATA installation
 
