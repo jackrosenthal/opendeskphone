@@ -1,9 +1,10 @@
 # The cargo workspace: `opendeskphone` for the phone (one build for the
 # D40 thru D70, one for the VVX series and one for the D80, each with the
-# touch skin, and one for the Edge B series), the recoveries of the D80, the Edge B series,
-# and the VVX series, the migrations from stock firmware, the two host
-# tools (`opendeskphone-image`, `opendeskphone-apps-build`), the DPMA module
-# for the tests' Asterisk (`res_open_dpma`), and the test and lint checks.
+# touch skin, and one for the Edge B series), the recoveries of the D80,
+# the Edge B series, and the VVX series, the early stage of the Yealink T5x
+# series, the programs that install from stock firmware, the two host tools
+# (`opendeskphone-image`, `opendeskphone-apps-build`), the DPMA module for
+# the tests' Asterisk (`res_open_dpma`), and the test and lint checks.
 #
 # Each product is built in two derivations (crane).  The first compiles only
 # the third-party dependencies, from Cargo.lock and the manifests alone, so
@@ -13,6 +14,7 @@
 {
   lib,
   runCommand,
+  writeText,
   llvmPackages,
   craneLib,
   rust,
@@ -311,6 +313,65 @@ let
     // rust.armEnv
   );
 
+  # The workspace with the sources of `paths` alone, so that a change to
+  # another crate does not rebuild the product.  The other crates do not
+  # compile, so that a crate missing from `paths` fails the build.
+  only =
+    paths:
+    runCommand "source" { } ''
+      cp -r ${
+        craneLib.mkDummySrc {
+          inherit src;
+          dummyrs = writeText "dummy.rs" ''compile_error!("this crate is not in the build's source (nix/workspace.nix)");'';
+        }
+      } $out
+      chmod -R u+w $out
+      ${lib.concatMapStrings (path: ''
+        rm -rf $out/${path}
+        cp -r ${root + "/${path}"} $out/${path}
+      '') paths}
+    '';
+
+  # `/init` of the initramfs in the Yealink T5x series' kernel.  The kernel
+  # is built again whenever this program is.
+  t5xEarly = twoStage (
+    {
+      pname = "odp-t5x-early";
+      src = only [
+        "boot/boot0"
+        "crates/odp-t5x-boot"
+        "crates/odp-t5x-early"
+        "crates/opendeskphone-ctrl"
+        "crates/opendeskphone-espwifi"
+        "crates/opendeskphone-hal"
+        "crates/opendeskphone-logs"
+        "crates/opendeskphone-sip-core"
+        "crates/opendeskphone-state"
+        "proto"
+      ];
+      # So that crane need not build `src` to evaluate this.
+      cargoToml = root + "/Cargo.toml";
+      cargoVendorDir = craneLib.vendorCargoDeps { inherit src; };
+      depsArgs = { inherit src; };
+      cargoExtraArgs = "--locked -p odp-t5x-early";
+      dontStrip = true;
+      dontPatchELF = true;
+    }
+    // rust.armv7Env
+  );
+
+  # The program that installs a `.rom` on a Yealink T5x, run by the stock
+  # firmware.
+  t5xInstall = twoStage (
+    {
+      pname = "odp-t5x-install";
+      cargoExtraArgs = "--locked -p odp-t5x-install";
+      dontStrip = true;
+      dontPatchELF = true;
+    }
+    // rust.armv7Env
+  );
+
   imageTool = twoStage (
     {
       pname = "opendeskphone-image";
@@ -392,6 +453,10 @@ in
   # ARMv6 soft-float.
   opendeskphone-vvx-recovery = vvxRecovery.package;
 
+  # `bin/odp-t5x-early` and `bin/odp-t5x-install`: static, ARMv7 hard-float.
+  odp-t5x-early = t5xEarly.package;
+  odp-t5x-install = t5xInstall.package;
+
   # Host tools.  `opendeskphone-image`: EFF, OTA, kernel image, and JFFS2.
   # `opendeskphone-apps-build`: componentizes and precompiles the WebAssembly
   # apps.
@@ -465,6 +530,8 @@ in
     migrate = migrate.deps;
     vvx-migrate = vvxMigrate.deps;
     recovery = recovery.deps;
+    t5x-early = t5xEarly.deps;
+    t5x-install = t5xInstall.deps;
     image-tool = imageTool.deps;
     apps-tool = appsTool.deps;
     module = module.deps;

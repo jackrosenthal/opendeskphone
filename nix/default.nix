@@ -11,9 +11,9 @@
 #   opendeskphone-image    host tool: EFF, OTA, kernel image, rootfs
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
 #   all                    everything a release ships, in one directory:
-#                          every EFF, the Edge B and VVX OTA packages,
-#                          every smol-<model>, and the Wi-Fi adapter's
-#                          firmware
+#                          every EFF, the Edge B and VVX OTA packages, the
+#                          T5x ROM, every smol-<model>, and the Wi-Fi
+#                          adapter's firmware
 #
 # The D40 thru D70:
 #   kernel-bcmring         zImage, DTBs, modules
@@ -98,6 +98,18 @@
 #                          or an XMODEM boot
 #   loader-<model>         an OTA package of boot0-<model> alone
 #
+# The Yealink T5x series, which takes the D80's firmware binary, shell, and
+# utilities:
+#   kernel-t5x             zImage, with odp-t5x-early in it, DTBs, modules
+#   odp-t5x-early          `/init` of the kernel's initramfs (ARMv7, static)
+#   stub-t5x               the code in front of the zImage (boot/t5x-stub): its
+#                          ELF image and t5x-stub.bin
+#   odp-t5x-install        the program in the ROM that installs the ROM from
+#                          stock firmware (ARMv7, static)
+#   rootfs-tree-t5x        the root file system as a directory
+#   rootfs-t5x             the SquashFS image of it, for a bank's `odp`
+#   rom-t5x                the .rom for every model, which stock firmware and
+#                          Open Desk Phone install
 #
 # The Grandstream ATAs:
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
@@ -188,6 +200,8 @@ let
     defconfig = "t5x_defconfig";
     dtbTargets = lib.mapAttrsToList (_: dtb: "rockchip/${dtb}.dtb") boardsT5x;
     dtbs = "rockchip/rk3308-yealink-*.dtb";
+    init = "${workspace.odp-t5x-early}/bin/odp-t5x-early";
+    initramfsList = root + "/kernel/initramfs-t5x.list";
     boards = boardsT5x;
     depmod = true;
   };
@@ -406,11 +420,14 @@ let
       opendeskphone-vvx
       odp-edge-b-migrate
       odp-vvx-migrate
+      odp-t5x-install
       opendeskphone-recovery
       opendeskphone-image
       version
       ;
+    opusTones = pkgs.callPackage ./tones.nix { };
     edgeBLoader = boot.boot0-edge-b;
+    t5xStub = boot.stub-t5x;
     vvxLoaders = lib.mapAttrs (model: _: boot."boot0-${model}") image.vvx.models;
     recoveryUserland = {
       inherit (userlandRecovery) brush coreutils applets;
@@ -428,6 +445,7 @@ let
       kernelEdgeBRecovery
       kernelVvx
       kernelVvxRecovery
+      kernelT5x
       dspFirmware
       d80Firmware
       dvf99CssFirmware
@@ -482,6 +500,9 @@ in
     rootfs-tree-edge-b = image.edgeB.rootfsTree;
     rootfs-edge-b = image.edgeB.rootfs;
     loader-edge-b = image.edgeB.loader;
+    rootfs-tree-t5x = image.t5x.rootfsTree;
+    rootfs-t5x = image.t5x.rootfs;
+    rom-t5x = image.t5x.rom;
     kernel-source = kernel.source;
     brush-bcmring = userland.brush;
     coreutils-bcmring = userland.coreutils;
@@ -505,6 +526,8 @@ in
       odp-edge-b-migrate
       odp-vvx-migrate
       odp-vvx-ramboot
+      odp-t5x-early
+      odp-t5x-install
       ;
     asterisk-modules = asterisk.modules;
     vinetic-dsp = vineticDsp;
@@ -515,6 +538,7 @@ in
       lib.attrValues image.effs
       ++ [
         image.d80.eff
+        image.t5x.rom
         wifiAdapter
       ]
       ++ lib.attrValues image.edgeB.packages
@@ -549,6 +573,8 @@ in
     kernel-edge-b = kernelEdgeB;
     kernel-vvx = kernelVvx;
     kernel-t5x = kernelT5x;
+    # The ROM checks the sizes of its root file system and kernel images.
+    rom-t5x = image.t5x.rom;
     brush-bcmring = userland.brush;
     coreutils-bcmring = userland.coreutils;
     sed-bcmring = userland.sed;

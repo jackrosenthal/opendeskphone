@@ -12,7 +12,10 @@
 # image for UBI, and each model has a kernel uImage, a recovery uImage, and
 # an Open Desk Phone OTA package of the three, the loader, and the migration
 # program.  The Polycom VVX series (`vvx` below) is built the same way, with
-# the firmware binary, shell, and utilities of the D40 thru D70.
+# the firmware binary, shell, and utilities of the D40 thru D70.  The
+# Yealink T5x series (`t5x` below) has one SquashFS image and one `.rom`
+# file for every model, with the firmware binary, shell, and utilities of
+# the D80.
 {
   lib,
   runCommand,
@@ -27,6 +30,7 @@
   kernelEdgeBRecovery, # kernelEdgeB with the recovery in its initramfs
   kernelVvx,
   kernelVvxRecovery, # kernelVvx with the recovery in its initramfs
+  kernelT5x,
   opendeskphone,
   opendeskphone-d80,
   opendeskphone-edge-b,
@@ -35,6 +39,8 @@
   edgeBLoader, # edge-b-boot0
   odp-vvx-migrate,
   vvxLoaders, # vvx-boot0, by model
+  odp-t5x-install,
+  t5xStub, # t5x-stub
   opendeskphone-recovery,
   recoveryUserland, # brush and a coreutils of few applets, for the D80's ramdisks
   d80Firmware,
@@ -49,6 +55,7 @@
   wifiAdapter,
   cacert,
   wireless-regdb,
+  opusTones, # the ringtones and alarm tones in Opus, for the T5x
   apps ? null,
   version, # e.g., "3.4.4"
 }:
@@ -119,6 +126,11 @@ let
       # whether floating point values are passed in the floating point
       # unit's registers.
       elfFlags,
+      # The directories of the alarm tones and the ringtones, and the
+      # tones' suffix.
+      alarmTones ? ../assets/alarm-tones,
+      ringtones ? ../assets/ringtones,
+      toneSuffix ? "wav",
     }:
     runCommand name { } ''
     mkdir -p $out/{bin,sbin,etc/opendeskphone,lib/firmware,usr/share/opendeskphone/apps}
@@ -151,13 +163,13 @@ let
     # The alarm clock's tones, with their notice and license, which must go
     # wherever the tones go (assets/alarm-tones/NOTICE).
     install -d $out/usr/share/opendeskphone/alarm-tones
-    install -m 0644 ${../assets/alarm-tones}/*.wav ${../assets/alarm-tones}/NOTICE \
-      ${../assets/alarm-tones}/LICENSE-Apache-2.0.txt $out/usr/share/opendeskphone/alarm-tones/
+    install -m 0644 ${alarmTones}/*.${toneSuffix} ${alarmTones}/NOTICE \
+      ${alarmTones}/LICENSE-Apache-2.0.txt $out/usr/share/opendeskphone/alarm-tones/
 
     # The built-in ringtones, likewise.
     install -d $out/usr/share/opendeskphone/ringtones
-    install -m 0644 ${../assets/ringtones}/*.wav ${../assets/ringtones}/NOTICE \
-      ${../assets/ringtones}/LICENSE-Apache-2.0.txt $out/usr/share/opendeskphone/ringtones/
+    install -m 0644 ${ringtones}/*.${toneSuffix} ${ringtones}/NOTICE \
+      ${ringtones}/LICENSE-Apache-2.0.txt $out/usr/share/opendeskphone/ringtones/
 
     # The base trust bundle (Mozilla's certificate authorities for TLS
     # servers), at the path stock keeps its own.  `dphone` builds
@@ -704,6 +716,100 @@ let
       ''
     ) models;
   };
+
+  # The Yealink T5x series.  The stock boot loader starts the kernel, whose
+  # initramfs mounts the root file system from the bank's UBI volume `odp`.
+  # The phone assembles the bank's uImage from the ROM's entry stub and
+  # zImage, and the device tree of its model.
+  t5x = rec {
+    # Wi-Fi and Bluetooth firmware from linux-firmware, at the paths there,
+    # and its licenses.  odp-t5x-install copies the rest, which may not be
+    # redistributed, from the phone's stock firmware to /config.  Files there
+    # win over these, of which the board, patch, and settings files are for a
+    # phone whose /config was erased.
+    linuxFirmware =
+      path: hash:
+      fetchurl {
+        url = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/${path}?h=20261124";
+        name = baseNameOf path;
+        inherit hash;
+      };
+    wirelessFirmware = lib.mapAttrs linuxFirmware {
+      # Not board-2.bin, which ath10k prefers to stock's board.bin.
+      "ath10k/QCA9377/hw1.0/board.bin" = "sha256-En012C7bRiePMMRIy8pmTXVf8NX+1XtkmVnNvEIIx2g=";
+      "ath10k/QCA9377/hw1.0/firmware-sdio-5.bin" = "sha256-AXtK5721gh7LQ5+/ltGYQhpXkmkY8lE9tfvW2cAd6+Y=";
+      "mediatek/mt7601u.bin" = "sha256-RRGx2EDiKuor9f3KQZyRwNlMv7KRuaxPi+bZEA0acEY=";
+      "qca/nvm_00230302.bin" = "sha256-OppHIgZdpnHCets6jqpsk99Hh93eSQsKL5ksx80ZzCs=";
+      "qca/rampatch_00230302.bin" = "sha256-8PgAO4+P0ZILo003BZ6dHQH6/qG4qUna64LTpygp7I0=";
+      "rtl_bt/rtl8821cs_fw.bin" = "sha256-O6ou6qQ8lZBUaHpndx50Nec7L/Pnnft2USHYt9xxk5E=";
+      "rtw88/rtw8821c_fw.bin" = "sha256-LvQJvEGFSfzylAYd0Mrh/CL9naebYFJJULJd4Ycy8/A=";
+    }
+    // {
+      # A symbolic link there.
+      "rtl_bt/rtl8821cs_config.bin" =
+        linuxFirmware "rtl_bt/rtl8761b_config.bin" "sha256-bd6xXyNYgFPgDLCNJViL18+Y1g+pPZR47870roBkp6w=";
+    };
+    wirelessLicenses = lib.mapAttrs linuxFirmware {
+      "LICENSES/LICENCE.ralink_a_mediatek_company_firmware" = "sha256-hWg1K1fzV0+dWydTzbfG5esreegvu5ybplZpR0Z+9Qg=";
+      "LICENSES/LICENCE.rtlwifi_firmware.txt" = "sha256-phNRZltPJk9sYxNk+FuQfY+PQfizaVM+9AIXZfnzti4=";
+      "LICENSES/LICENSE.QualcommAtheros_ath10k" = "sha256-M3pVECE417qhQ+5KTGyRaT4BE/7ONdOAsqEhCejCOz8=";
+      "LICENSES/NOTICE.qca" = "sha256-YAJ24JksjlqFMA1gX7LbYTL/zyoh3c/Q6FZqGeD0kcM=";
+      "ath10k/QCA9377/hw1.0/notice_ath10k_firmware-sdio-5.txt" = "sha256-f+8n8zyV7WgMIYCe2s3ZBzbtPJA+bCJOty+UfDXphWw=";
+    };
+
+    rootfsTree = tree {
+      name = "opendeskphone-t5x-rootfs-tree-${version}";
+      dphone = opendeskphone-d80;
+      kernel = kernelT5x;
+      inherit (userlandD80) brush coreutils sed;
+      # EABI version 5, hard-float.
+      elfFlags = "05000400";
+      # Stock firmware holds the whole ROM in RAM while it installs it.
+      alarmTones = "${opusTones}/alarm-tones";
+      ringtones = "${opusTones}/ringtones";
+      toneSuffix = "opus";
+      firmware = ''
+        ${lib.concatStrings (
+          lib.mapAttrsToList (path: file: ''
+            install -D -m 0644 ${file} $out/lib/firmware/${path}
+          '') wirelessFirmware
+        )}
+        # The mount point of stock's configuration volume.
+        mkdir $out/config
+        ${lib.concatStrings (
+          lib.mapAttrsToList (path: file: ''
+            install -D -m 0644 ${file} $out/usr/share/licenses/linux-firmware/${baseNameOf path}
+          '') wirelessLicenses
+        )}
+        install -D -m 0644 -t $out/lib/firmware ${wireless-regdb}/lib/firmware/regulatory.db{,.p7s}
+      '';
+    };
+
+    # As the Edge B's.  The ROM's build checks the size.
+    rootfs =
+      runCommand "opendeskphone-t5x-rootfs-${version}.squashfs" { nativeBuildInputs = [ squashfsTools ]; }
+        ''
+          unset SOURCE_DATE_EPOCH
+          mksquashfs ${rootfsTree} $out -all-root -noappend -no-xattrs -no-progress \
+            -comp zstd -Xcompression-level 22 -b 131072 -mkfs-time 0 -all-time 0
+        '';
+
+    dtbs = lib.concatStringsSep " " (
+      lib.mapAttrsToList (board: dtb: "--dtb ${board}=${kernelT5x}/dtbs/${dtb}.dtb") kernelT5x.boards
+    );
+    rom =
+      runCommand "${wireVersion}_T5X_firmware.rom" { nativeBuildInputs = [ opendeskphone-image ]; }
+        ''
+          opendeskphone-image t5x rom \
+            --version ${version} \
+            --tool ${odp-t5x-install}/bin/odp-t5x-install \
+            --stub ${t5xStub}/t5x-stub.bin \
+            --zimage ${kernelT5x}/zImage \
+            ${dtbs} \
+            --rootfs ${rootfs} \
+            --out $out
+        '';
+  };
 in
 {
   inherit
@@ -713,6 +819,7 @@ in
     d80
     edgeB
     vvx
+    t5x
     ;
   kernelImages = lib.mapAttrs kernelImage models;
   effs = lib.mapAttrs eff models;

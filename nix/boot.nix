@@ -1,5 +1,6 @@
 # The loaders: one package per loader, `boot0-<model>` (`boot0-edge-b`
-# for the Edge B series), with the loader's ELF and images.  A loader is a
+# for the Edge B series), with the loader's ELF and images, and `stub-t5x`,
+# the code in front of the Yealink T5x series' kernel.  A loader is a
 # directory under boot/ with its own cargo configuration (target, flags,
 # build-std) and rust-toolchain.toml; each is built with the nightly its
 # toolchain file pins.
@@ -85,6 +86,18 @@ let
           opendeskphone-image edge-b loader $out/odp-edge-b-boot0.elf --out $out/edge-b-boot0.bin
         '';
         tests = null;
+      };
+      # The Yealink T5x series' entry stub, one build for every model.
+      # t5x-stub.bin goes in front of the zImage.
+      stub-t5x = {
+        dir = "t5x-stub";
+        features = [ ];
+        bin = "odp-t5x-stub";
+        name = "odp-t5x-stub";
+        images = ''
+          opendeskphone-image t5x stub $out/odp-t5x-stub.elf --out $out/t5x-stub.bin
+        '';
+        tests = "-p odp-t5x-stub";
       };
     };
 

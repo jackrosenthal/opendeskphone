@@ -87,6 +87,14 @@
 //!     --out T54W.rom
 //! ```
 //!
+//! `t5x rom` builds the Open Desk Phone `.rom` for these phones:
+//!
+//! ```text
+//! opendeskphone-image t5x rom --version 3.5.0 --tool odp-t5x-install \
+//!     --stub t5x-stub.bin --zimage zImage --dtb t54w=rk3308-yealink-t54w.dtb \
+//!     --rootfs rootfs.squashfs --out 3_5_0_T5X_firmware.rom
+//! ```
+//!
 //! `yealink info` and `yealink unpack` check a file, the stock one included;
 //! `yealink repack` rebuilds one with blocks replaced or dropped.
 
@@ -96,6 +104,7 @@ mod edge_b;
 mod ht5xx;
 mod kernel;
 mod package;
+mod t5x;
 mod vvx;
 mod yealink;
 
@@ -158,6 +167,9 @@ enum Cmd {
     /// The Polycom VVX series' images: boot image, kernel uImage
     #[command(subcommand)]
     Vvx(vvx::VvxCmd),
+    /// The Yealink T5 series' image: Open Desk Phone's .rom
+    #[command(subcommand)]
+    T5x(t5x::T5xCmd),
     /// Yealink T53, T54, and T57 series' images: <model>.rom
     #[command(subcommand)]
     Yealink(yealink::YealinkCmd),
@@ -869,6 +881,7 @@ fn main() {
         Cmd::Ht5xx(c) => ht5xx::run(c),
         Cmd::EdgeB(c) => edge_b::run(c),
         Cmd::Vvx(c) => vvx::run(c),
+        Cmd::T5x(c) => t5x::run(c),
         Cmd::Yealink(c) => yealink::run(c),
         Cmd::Package(p) => package::run(p),
     };

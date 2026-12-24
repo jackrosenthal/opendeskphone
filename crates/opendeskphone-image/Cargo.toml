@@ -20,6 +20,7 @@ odp-boot0 = { path = "../../boot/boot0" }
 opendeskphone-ht5xx-image = { path = "../opendeskphone-ht5xx-image" }
 opendeskphone-yealink-image = { path = "../opendeskphone-yealink-image" }
 odp-smol-image = { path = "../odp-smol-image" }
+odp-t5x-boot = { path = "../odp-t5x-boot" }
 odp-vvx-boot = { path = "../../boot/vvx-boot", features = ["std"] }
 opendeskphone-ota = { path = "../opendeskphone-ota", features = ["write"] }
 opendeskphone-recovery = { path = "../opendeskphone-recovery" }

@@ -77,7 +77,7 @@ fn target(spec: &str) -> Res<Target> {
     }
 }
 
-fn version(v: &FirmwareVersion) -> Version {
+pub(crate) fn version(v: &FirmwareVersion) -> Version {
     Version {
         major: v.major.into(),
         minor: v.minor.into(),

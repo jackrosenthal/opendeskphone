@@ -4319,6 +4319,7 @@ dependencies = [
  "odp-boot0",
  "odp-edge-b-boot",
  "odp-smol-image",
+ "odp-t5x-boot",
  "odp-vvx-boot",
  "opendeskphone-ht5xx-image",
  "opendeskphone-ota",
