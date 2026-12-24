@@ -120,6 +120,7 @@ export default defineConfig({
             "dev-guide/firmware-updates",
             "dev-guide/edge-b-loader",
             "dev-guide/vvx-loader",
+            "dev-guide/t5x-loader",
             "dev-guide/installer",
             "dev-guide/phone-models",
             "dev-guide/dphone-command",

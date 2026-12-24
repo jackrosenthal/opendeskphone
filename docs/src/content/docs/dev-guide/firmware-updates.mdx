@@ -159,7 +159,7 @@ nvdata is `/config/opendeskphone/nvdata`, in stock's UBIFS volume `config`, whic
 
 The web interface and `dphone update install` take Yealink's `.rom` file for the model.  The updater writes the block `rfs` to the other bank and selects the bank without a trial.  The updater skips every other block, above all `bootloader`, whose U-Boot starts only signed banks.
 
-When neither bank starts, U-Boot's [recovery](/#recovery) installs stock firmware over TFTP.
+When neither bank starts, U-Boot's [recovery](/#recovery) installs stock firmware over TFTP.  The [T5x loader](t5x-loader.md#recovery), which no release has yet, installs Open Desk Phone too.
 
 ## Bank management
 

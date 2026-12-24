@@ -117,6 +117,8 @@ The Yealink T5x models share one image, `nix build .#rom-t5x`: a `.rom` file in 
 | `dtb-<board>` | Each model's device tree, e.g., `dtb-t54w` |
 | `rootfs` | The root file system, with the D80's firmware binary, shell, and utilities |
 
+For the loader, see [T5x series' loader](t5x-loader.md).
+
 The ringtones and alarm tones are in Opus, because stock version 96.84 holds the whole file in RAM during the installation, and has room for about 32 MB.
 
 ## Cargo workspace
