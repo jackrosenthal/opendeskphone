@@ -7,6 +7,7 @@ use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 
 use odp_t5x_boot::Bank;
+use odp_t5x_boot::mark::{self, Mark};
 use rustix::mm::{MapFlags, ProtFlags, mmap};
 
 const GRF: u64 = 0xff00_0000;
@@ -15,6 +16,8 @@ const GRF_LEN: usize = 0x1000;
 const STUB: usize = 0x510;
 /// `GRF_OS_REG5`, a [`State`].
 const STATE: usize = 0x514;
+/// A [`Mark`], if the loader's guard is in the flash.
+const GUARD: usize = mark::REGISTER - GRF as usize;
 
 /// Failed starts in a row before the other bank gets a turn.
 const LIMIT: u32 = 3;
@@ -108,7 +111,7 @@ impl Attempts {
         };
         say!("the entry stub left {:#x}", attempts.read(STUB));
         attempts.state = State::next(attempts.read(STATE), running);
-        attempts.write(attempts.state.to_bits());
+        attempts.write(STATE, attempts.state.to_bits());
         if attempts.state.starts > 1 {
             say!("start {} in a row", attempts.state.starts);
         }
@@ -119,16 +122,25 @@ impl Attempts {
     /// Returns `true` once, until a start succeeds or the power goes.
     pub fn take_fallback(&mut self) -> bool {
         let due = self.state.take_fallback();
-        self.write(self.state.to_bits());
+        self.write(STATE, self.state.to_bits());
         due
     }
 
     /// Forgets the failures for `exec`, which returns only when this start
     /// fails too.
     pub fn succeed<T>(&mut self, exec: impl FnOnce() -> T) -> T {
-        self.write(0);
+        self.write(STATE, 0);
+        // The other marks keep U-Boot in charge after a failure of the loader.
+        let guard = self.read(GUARD);
+        let counts = matches!(Mark::from_register(guard), Mark::Kernel(_));
+        if counts {
+            self.write(GUARD, 0);
+        }
         let error = exec();
-        self.write(self.state.to_bits());
+        self.write(STATE, self.state.to_bits());
+        if counts {
+            self.write(GUARD, guard);
+        }
         error
     }
 
@@ -137,9 +149,9 @@ impl Attempts {
         unsafe { self.page.add(register).cast::<u32>().read_volatile() }
     }
 
-    fn write(&mut self, state: u32) {
+    fn write(&mut self, register: usize, value: u32) {
         // SAFETY: as for `read`.
-        unsafe { self.page.add(STATE).cast::<u32>().write_volatile(state) }
+        unsafe { self.page.add(register).cast::<u32>().write_volatile(value) }
     }
 }
 
