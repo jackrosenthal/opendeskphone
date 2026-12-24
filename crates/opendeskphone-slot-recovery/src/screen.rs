@@ -65,7 +65,7 @@ fn lines(store: &Store, dry_run: bool) -> (Vec<String>, String) {
     let system = store.get::<System>();
     let network = store.get::<Network>();
     let address = match network.ipv4.address {
-        Some(a) => a.to_string(),
+        Some(a) => format!("https://{a}"),
         None if !network.lan.up => "No network link".into(),
         None => "Getting an address".into(),
     };
