@@ -6,11 +6,15 @@ use crate::regs::{self, CHIPC};
 use crate::timer;
 use crate::watchdog::{self, Period};
 
+const CHIP_ID: usize = CHIPC;
+const SWITCH_CLK: usize = CHIPC + 0x0C;
 const UART_CLK: usize = CHIPC + 0x18;
 const SPI_CLK: usize = CHIPC + 0x24;
+const LCD_CLK: usize = CHIPC + 0x54;
 const BUS_INTF: usize = CHIPC + 0x5C;
 const PLL_STATUS: usize = CHIPC + 0x60;
 const SOFT_RESET1: usize = CHIPC + 0x80;
+const SOFT_RESET2: usize = CHIPC + 0x84;
 const STICKY: usize = CHIPC + 0x8C;
 const PLL2_STATUS: usize = CHIPC + 0xA0;
 const PLL2_CONFIG: usize = CHIPC + 0xA4;
@@ -18,10 +22,18 @@ const PLL2_PREDIV: usize = CHIPC + 0xA8;
 const PLL2_DIVIDER: usize = CHIPC + 0xAC;
 const PLL2_CONTROL1: usize = CHIPC + 0xB0;
 const PLL2_CONTROL2: usize = CHIPC + 0xB4;
+const LCD_PINS: usize = CHIPC + 0x114;
 pub(crate) const PIN_MUX: usize = CHIPC + 0x118;
+const LCD_PIN_DRIVE: usize = CHIPC + 0x15C;
+const LCD_PIN_PULL: usize = CHIPC + 0x170;
 
+/// The power-down bit that only PLL2's clocks have.
+const CLK_POWER_DOWN: u32 = 1 << 19;
+const CLK_FROM_GPIO: u32 = 1 << 18;
 const CLK_BYPASS: u32 = 1 << 17;
 const CLK_ENABLE: u32 = 1 << 16;
+/// 0 is 256.
+const CLK_DIVIDER: u32 = 0xFF;
 
 const PLL_STATUS_CONTROL: u32 = 1 << 31;
 const PLL_LOCKED: u32 = 1 << 0;
@@ -81,10 +93,103 @@ impl Block {
         reset: 11,
         gate: None,
     };
+    pub const SPI0: Block = Block {
+        reset: 12,
+        gate: Some(22),
+    };
+    pub const PIF: Block = Block {
+        reset: 21,
+        gate: Some(18),
+    };
+    pub const LCDC: Block = Block {
+        reset: 22,
+        gate: Some(14),
+    };
     pub const KEYPAD: Block = Block {
         reset: 27,
         gate: Some(15),
     };
+}
+
+/// The Ethernet switch's clock and core resets, in SoftReset2.
+const SWITCH_RESETS: u32 = 1 << 5 | 1 << 6;
+const SWITCH_GATE: u32 = 1 << 8;
+const DMAC1_GATE: u32 = 1 << 6;
+/// 2 GHz / 20: 100 MHz.
+const SWITCH_DIVIDER: u32 = 20;
+/// 2 GHz / 40: 50 MHz.
+const SPI_DIVIDER: u32 = 40;
+
+/// The LCD clock's source: PLL2 / 2, except on a chip of revision A0.
+const LCD_PLL_HZ: u32 = 900_000_000;
+const REVISION: u32 = 0xFFF;
+const REVISION_A0: u32 = 0xA00;
+
+/// Runs a PLL's clock with `divider`, as Linux's `clk-bcmring-chipc` does.
+fn clock(reg: usize, divider: u32) {
+    let v = regs::read(reg);
+    if v & (CLK_BYPASS | CLK_FROM_GPIO) != 0 || v & CLK_DIVIDER != divider {
+        regs::modify(reg, |v| v & !CLK_FROM_GPIO);
+        regs::modify(reg, |v| v | CLK_BYPASS);
+        regs::modify(reg, |v| v & !CLK_DIVIDER | divider);
+        timer::delay_us(1);
+        regs::modify(reg, |v| v & !CLK_BYPASS);
+    }
+    regs::set_bits(reg, CLK_ENABLE);
+}
+
+/// Runs the LCD clock, which [`enable_pll2`] must have given a source, at
+/// the rate nearest to `hz`.
+pub(crate) fn lcd_clock(hz: u32) {
+    let source = match regs::read(CHIP_ID) & REVISION {
+        REVISION_A0 => 2 * LCD_PLL_HZ,
+        _ => LCD_PLL_HZ,
+    };
+    regs::clear_bits(LCD_CLK, CLK_POWER_DOWN);
+    clock(LCD_CLK, ((source + hz / 2) / hz).clamp(1, 255));
+}
+
+pub(crate) fn spi_clock() {
+    clock(SPI_CLK, SPI_DIVIDER);
+}
+
+/// Clocks the Ethernet switch, and releases the switch's resets.
+pub(crate) fn bring_up_switch() {
+    clock(SWITCH_CLK, SWITCH_DIVIDER);
+    regs::set_bits(BUS_INTF, SWITCH_GATE);
+    regs::clear_bits(SOFT_RESET2, SWITCH_RESETS);
+}
+
+/// Clocks the registers of the switch's DMA controller.
+pub(crate) fn open_dmac1() {
+    regs::set_bits(BUS_INTF, DMAC1_GATE);
+}
+
+/// Resets the switch, which ends the traffic of the DMA controller.
+pub(crate) fn reset_switch() {
+    regs::set_bits(SOFT_RESET2, SWITCH_RESETS);
+}
+
+/// Reads a register without an effect, which the vendor's kernel does
+/// before each read of the switch.
+pub(crate) fn settle_switch() {
+    regs::read(CHIP_ID);
+}
+
+/// The block that has the LCD's pads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LcdPins {
+    Lcdc = 1,
+    Pif = 2,
+}
+
+pub(crate) fn lcd_pins(owner: LcdPins) {
+    if owner == LcdPins::Pif {
+        // 12 mA, and a pull-up on CLFP, as in stock's kernel.
+        regs::set_bits(LCD_PIN_DRIVE, 0x0707_7777);
+        regs::modify(LCD_PIN_PULL, |v| v & !(3 << 26) | 1 << 26);
+    }
+    regs::modify(LCD_PINS, |v| v & !3 | owner as u32);
 }
 
 /// Opens the block's bus gate and releases the block's reset, writing only

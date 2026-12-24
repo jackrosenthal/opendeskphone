@@ -235,6 +235,11 @@ impl Nand {
 
     /// Whether `block` is bad by [`ecc::bbm_pages`].
     pub fn is_bad(&mut self, block: u32) -> Result<bool, Error> {
+        self.markers(block).map(ecc::is_bad)
+    }
+
+    /// The first spare byte of each of [`ecc::bbm_pages`] in `block`.
+    pub fn markers(&mut self, block: u32) -> Result<[u8; 3], Error> {
         let ppb = self.geometry.pages_per_block;
         let first = block.checked_mul(ppb).ok_or(Error::OutOfRange)?;
         let mut markers = [0; 3];
@@ -243,7 +248,7 @@ impl Nand {
             self.read_oob(first + page, &mut oob)?;
             *m = oob[0];
         }
-        Ok(ecc::is_bad(markers))
+        Ok(markers)
     }
 
     /// Programs a page with ECC.  `oob` gives the spare bytes, all ones
@@ -266,6 +271,29 @@ impl Nand {
         command(CMD_PAGEPROG);
         wait_ready(BUSY_MS)?;
         chip_status()
+    }
+
+    /// Marks `block` bad in the pages that [`Nand::is_bad`] reads.  One mark
+    /// is enough.
+    pub fn mark_bad(&mut self, block: u32) -> Result<(), Error> {
+        let ppb = self.geometry.pages_per_block;
+        let first = block.checked_mul(ppb).ok_or(Error::OutOfRange)?;
+        self.check(first)?;
+        let mut marked = Err(Error::Failed);
+        for page in ecc::bbm_pages(ppb) {
+            command(CMD_SEQIN);
+            column_address(PAGE);
+            self.row(first + page);
+            regs::write8(DATA, 0);
+            command(CMD_PAGEPROG);
+            wait_ready(BUSY_MS)?;
+            marked = marked.or(chip_status());
+        }
+        // A failed program can leave a mark all the same.
+        match marked {
+            Err(Error::Failed) if self.is_bad(block)? => Ok(()),
+            marked => marked,
+        }
     }
 
     pub fn erase_block(&mut self, block: u32) -> Result<(), Error> {
@@ -540,6 +568,26 @@ mod tests {
             spare[ecc::ecc(step)].copy_from_slice(&bch.encode(&data[step * STEP..][..STEP]));
         }
         assert_eq!(written[PAGE..], spare);
+    }
+
+    #[test]
+    fn marks_a_block_bad() {
+        let _regs = trace::reset();
+        let mut nand = init();
+        let failed = STATUS_WRITABLE | STATUS_FAIL;
+        let states = |s: [u8; 3]| trace::queue(DATA, s.map(u32::from));
+        states([failed, STATUS_WRITABLE, failed]);
+        assert_eq!(nand.mark_bad(2), Ok(()));
+        let log = trace::take_log();
+        assert_eq!(bytes(&log, DATA), [0; 3]);
+        assert_eq!(
+            bytes(&log, ADDR),
+            [0, 8, 128, 0, 0, 0, 8, 129, 0, 0, 0, 8, 191, 0, 0]
+        );
+        // The spare bytes stay erased.
+        states([failed; 3]);
+        trace::queue(DATA, [0xff; 3 * OOB]);
+        assert_eq!(nand.mark_bad(2), Err(Error::Failed));
     }
 
     #[test]

@@ -25,6 +25,27 @@ pub unsafe fn set_control(v: u32) {
     unsafe { asm!("mcr p15, 0, {}, c1, c0, 0", in(reg) v, options(nostack)) };
 }
 
+/// Makes the table at `table` the only one, and every section's domain one
+/// whose permissions the MMU checks.
+///
+/// # Safety
+///
+/// `table` must be a translation table.
+pub unsafe fn set_translation_table(table: u32) {
+    unsafe {
+        asm!(
+            "mcr p15, 0, {zero}, c2, c0, 2",
+            "mcr p15, 0, {table}, c2, c0, 0",
+            "mcr p15, 0, {client}, c3, c0, 0",
+            zero = in(reg) 0,
+            table = in(reg) table,
+            client = in(reg) 1,
+            options(nostack),
+        )
+    };
+    invalidate_tlbs();
+}
+
 /// Writes the data cache back to memory and empties the data cache.
 pub fn clean_invalidate_dcache() {
     unsafe { asm!("mcr p15, 0, {}, c7, c14, 0", in(reg) 0, options(nostack)) };

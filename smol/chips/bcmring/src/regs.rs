@@ -1,6 +1,12 @@
 //! Register addresses and volatile access.  Host tests record accesses in
 //! [`trace`] instead.
 
+pub const DMAC1: usize = 0x3030_0000;
+pub const SWITCH: usize = 0x3040_0000;
+pub const SWITCH_FIFO: usize = 0x3048_0000;
+pub const SWITCH_WRAPPER: usize = 0x304A_0000;
+pub const LCDC: usize = 0x3050_0000;
+pub const PIF: usize = 0x3058_0000;
 pub const CHIPC: usize = 0x8000_0000;
 pub const UMI: usize = 0x8000_1000;
 pub const NAND_IO: usize = 0x8000_1800;
@@ -9,6 +15,7 @@ pub const GPIO1: usize = 0x8000_4800;
 pub const KEYPAD: usize = 0x8000_D000;
 pub const UART_A: usize = 0x8001_2000;
 pub const UART_B: usize = 0x8001_3000;
+pub const SPI0: usize = 0x8001_5000;
 pub const TIMER1: usize = 0x8001_7020;
 pub const WDT: usize = 0x8001_7800;
 

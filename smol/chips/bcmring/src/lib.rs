@@ -1,8 +1,9 @@
 //! Broadcom BCMRING (BCM11186 and kin) support for a polled loader: chip
 //! control (PLL2, the reset cause, the chip soft reset), GPIO and the pad
 //! multiplexer, the PL011 UARTs, an SP804 timer, the SP805 watchdog, the
-//! keypad controller, the NAND controller with its BCH-8 engine, and
-//! ARM1176 cache control.
+//! keypad controller, the NAND controller with its BCH-8 engine, SPI, the
+//! LCD controller and the parallel interface for displays, the Ethernet
+//! switch, and the ARM1176's MMU and caches.
 //!
 //! Interrupts stay off: every driver polls.  Each driver's `init` brings
 //! the block up from any state: `init` opens the block's bus gate,
@@ -48,8 +49,14 @@ mod cs;
 pub mod early;
 pub mod gpio;
 pub mod keypad;
+pub mod lcd;
+#[cfg(target_arch = "arm")]
+pub mod mmu;
 pub mod nand;
+pub mod pif;
 mod regs;
+pub mod spi;
+pub mod switch;
 pub mod timer;
 pub mod uart;
 pub mod watchdog;
