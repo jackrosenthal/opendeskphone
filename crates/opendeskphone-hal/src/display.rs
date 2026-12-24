@@ -16,7 +16,8 @@ pub enum PixelFormat {
     /// `XR24`).  Color models.
     Xrgb8888,
     /// 16 bits per pixel, a little-endian `u16` of 5 bits red (the top), 6
-    /// green, and 5 blue (DRM `RG16`).  The VVX color models.
+    /// green, and 5 blue (DRM `RG16`).  The VVX color models
+    /// and the T5x models whose panel has a 16-bit bus.
     Rgb565,
     /// 8 bits per pixel gray, 0 = black, 255 = white (DRM `R8  `).  The
     /// drivers use the top bits: two on the D40, D45, D50, and D70 (four
@@ -28,6 +29,9 @@ impl PixelFormat {
     /// The formats a model's panels take, the preferred first.
     pub fn for_model(model: Model) -> [PixelFormat; 2] {
         match (model.family(), model.is_color()) {
+            (Family::T5x, true) if !model.touchscreen() => {
+                [PixelFormat::Rgb565, PixelFormat::Xrgb8888]
+            }
             (Family::Vvx, true) => [PixelFormat::Rgb565, PixelFormat::Xrgb8888],
             (_, true) => [PixelFormat::Xrgb8888, PixelFormat::R8],
             (_, false) => [PixelFormat::R8, PixelFormat::Xrgb8888],

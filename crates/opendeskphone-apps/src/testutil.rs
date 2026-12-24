@@ -206,6 +206,7 @@ fn metrics_for(model: opendeskphone_state::Model) -> Metrics {
             (Skin::SmallColor, 20, 44, 3, 36, 6, true)
         }
         _ if model == opendeskphone_state::Model::Vvx600 => (Skin::Color, 25, 48, 4, 40, 8, true),
+        _ if model.t57_series() => (Skin::Color, 40, 64, 8, 72, 12, true),
         opendeskphone_state::Skin::SmallGray => (Skin::SmallGray, 15, 15, 1, 15, 4, false),
         opendeskphone_state::Skin::LargeGray => (Skin::LargeGray, 17, 17, 1, 17, 4, false),
         opendeskphone_state::Skin::Color => (Skin::Color, 25, 40, 4, 32, 8, true),
@@ -228,6 +229,7 @@ fn metrics_for(model: opendeskphone_state::Model) -> Metrics {
             opendeskphone_state::Model::D80 => 96,
             opendeskphone_state::Model::Vvx500 => 44,
             opendeskphone_state::Model::Vvx600 => 48,
+            _ if model.t57_series() => 64,
             _ => 0,
         },
     }

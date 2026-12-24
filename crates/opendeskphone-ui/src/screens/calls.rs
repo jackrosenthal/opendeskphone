@@ -883,7 +883,9 @@ pub(crate) fn card_pitch(th: &Theme) -> i32 {
     match th.skin {
         _ if th.gray => 2 * th.line_h,
         Skin::SmallColor => 46,
-        _ => th.px(63),
+        // (The T57.)
+        _ if th.scale > 1 => 88,
+        _ => 63,
     }
 }
 
@@ -907,7 +909,7 @@ impl CardGeometry {
     /// Stock's (a card 296x62 at x 0: the dark part from x 238 on the
     /// first row and x 203 on the last; a 17x18 glyph at x 264, 8 rows
     /// into the card; the number's baseline at 23, the name's and the
-    /// timer's at 49), or the small color skin's.
+    /// timer's at 49), the small color skin's, or the T57's.
     const fn of(th: &Theme) -> CardGeometry {
         match th.skin {
             Skin::SmallColor => CardGeometry {
@@ -919,6 +921,16 @@ impl CardGeometry {
                 cursor: (4, 15),
                 icon: (15, 12),
                 timer_right: 6,
+            },
+            _ if th.scale > 1 => CardGeometry {
+                dark: 84,
+                slant: 44,
+                inset: 14,
+                base1: 37,
+                base2: 74,
+                cursor: (10, 32),
+                icon: (32, 24),
+                timer_right: 12,
             },
             _ => CardGeometry {
                 dark: 58,
@@ -1214,7 +1226,12 @@ impl Screen for CallScreen {
                 soft(1, tr::ANSWER),
                 soft(2, tr::IGNORE),
                 soft(5, tr::TRANSFER),
-                soft(0, ""),
+                // (The X key's, on the models that have one.)
+                if cx.model.t57_series() {
+                    soft(3, tr::DECLINE)
+                } else {
+                    soft(0, "")
+                },
             ],
             CallState::Dialing
             | CallState::Proceeding
@@ -1426,6 +1443,7 @@ impl Screen for CallScreen {
                             CallState::Held { .. } => cx.post(Command::Resume { call: id }),
                             _ => cx.post(Command::Focus { call: id }),
                         }
+                        self.sel = Some(id);
                         self.dtmf.clear();
                     }
                     HIT_END => cx.post(Command::Hangup { call: id }),
@@ -1509,6 +1527,9 @@ impl Screen for CallScreen {
                 marked: many && i == 0,
             };
             call_card(cx, c, i, &card);
+            if th.touch() {
+                c.hit(card_rect(th, i), Hit::Custom(HIT_CARD | call.id.0));
+            }
         }
         if calls.len() > fit {
             let r = th.header_rect();

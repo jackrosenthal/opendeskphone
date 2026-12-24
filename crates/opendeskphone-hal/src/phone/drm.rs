@@ -11,12 +11,13 @@
 //! is a buffer of our own, the right way up, and a flush copies the damaged
 //! parts into the framebuffer turned by 180 degrees.  The VVX 250's 240x320
 //! panel shows a 320x240 picture the same way, turned by 270 degrees
-//! ([`Turn::LeftUp`]).
+//! ([`Turn::LeftUp`]).  The T5x's panels are turned as the connector's `panel
+//! orientation` says, which the kernel takes from the devicetree.
 
 use super::sys::*;
 use crate::*;
 use std::fs::File;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, RawFd};
 use std::path::PathBuf;
 
 #[repr(C)]
@@ -160,11 +161,34 @@ pub(crate) struct DrmClipRect {
     y2: u16,
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct DrmModeObjGetProperties {
+    props_ptr: u64,
+    prop_values_ptr: u64,
+    count_props: u32,
+    obj_id: u32,
+    obj_type: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct DrmModeGetProperty {
+    values_ptr: u64,
+    enum_blob_ptr: u64,
+    prop_id: u32,
+    flags: u32,
+    name: [u8; 32],
+    count_values: u32,
+    count_enum_blobs: u32,
+}
+
 pub(crate) const DRM_IOCTL_SET_MASTER: u32 = io(b'd', 0x1e);
 pub(crate) const DRM_IOCTL_MODE_GETRESOURCES: u32 = iowr::<DrmModeCardRes>(b'd', 0xa0);
 pub(crate) const DRM_IOCTL_MODE_SETCRTC: u32 = iowr::<DrmModeCrtc>(b'd', 0xa2);
 pub(crate) const DRM_IOCTL_MODE_GETENCODER: u32 = iowr::<DrmModeGetEncoder>(b'd', 0xa6);
 pub(crate) const DRM_IOCTL_MODE_GETCONNECTOR: u32 = iowr::<DrmModeGetConnector>(b'd', 0xa7);
+pub(crate) const DRM_IOCTL_MODE_GETPROPERTY: u32 = iowr::<DrmModeGetProperty>(b'd', 0xaa);
 pub(crate) const DRM_IOCTL_MODE_RMFB: u32 = iowr::<u32>(b'd', 0xaf);
 pub(crate) const DRM_IOCTL_MODE_DIRTYFB: u32 = iowr::<DrmModeFbDirtyCmd>(b'd', 0xb1);
 pub(crate) const DRM_IOCTL_MODE_CREATE_DUMB: u32 = iowr::<DrmModeCreateDumb>(b'd', 0xb2);
@@ -172,7 +196,13 @@ pub(crate) const DRM_IOCTL_MODE_MAP_DUMB: u32 = iowr::<DrmModeMapDumb>(b'd', 0xb
 pub(crate) const DRM_IOCTL_MODE_DESTROY_DUMB: u32 = iowr::<DrmModeDestroyDumb>(b'd', 0xb4);
 pub(crate) const DRM_IOCTL_MODE_ADDFB2: u32 = iowr::<DrmModeFbCmd2>(b'd', 0xb8);
 
+pub(crate) const DRM_IOCTL_MODE_OBJ_GETPROPERTIES: u32 =
+    iowr::<DrmModeObjGetProperties>(b'd', 0xb9);
+
 const DRM_MODE_CONNECTED: u32 = 1;
+const DRM_MODE_OBJECT_CONNECTOR: u32 = 0xc0c0_c0c0;
+const DRM_MODE_PANEL_ORIENTATION_BOTTOM_UP: u64 = 1;
+const DRM_MODE_PANEL_ORIENTATION_LEFT_UP: u64 = 2;
 const DRM_MODE_FB_DIRTY_MAX_CLIPS: usize = 256;
 
 const fn fourcc(a: u8, b: u8, c: u8, d: u8) -> u32 {
@@ -227,10 +257,23 @@ pub(crate) enum Turn {
 
 impl Turn {
     /// The turn of one of a model's panels.
-    fn of(model: Model, screen: Screen) -> Option<Turn> {
+    pub(crate) fn of(model: Model, screen: Screen) -> Option<Turn> {
         match screen {
+            Screen::Main if model.family() == Family::T5x => cards()
+                .filter_map(|path| open_rw(&path, 0).ok())
+                .find_map(|card| panel_orientation(card.as_raw_fd()))
+                .and_then(Turn::from_orientation),
             Screen::Main if model.is_touch() => Some(Turn::Half),
             Screen::Main if model.main_panel_turned() => Some(Turn::LeftUp),
+            _ => None,
+        }
+    }
+
+    /// The turn for a value of DRM's `panel orientation` property.
+    fn from_orientation(value: u64) -> Option<Turn> {
+        match value {
+            DRM_MODE_PANEL_ORIENTATION_BOTTOM_UP => Some(Turn::Half),
+            DRM_MODE_PANEL_ORIENTATION_LEFT_UP => Some(Turn::LeftUp),
             _ => None,
         }
     }
@@ -242,6 +285,52 @@ impl Turn {
             _ => size,
         }
     }
+}
+
+/// The DRM cards that exist.
+fn cards() -> impl Iterator<Item = PathBuf> {
+    (0..4)
+        .map(|n| PathBuf::from(format!("/dev/dri/card{n}")))
+        .filter(|path| path.exists())
+}
+
+/// The `panel orientation` of the card's first connector that has one.
+fn panel_orientation(fd: RawFd) -> Option<u64> {
+    let mut res = DrmModeCardRes::default();
+    ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &mut res).ok()?;
+    let mut connectors = vec![0u32; res.count_connectors as usize];
+    let mut res = DrmModeCardRes {
+        connector_id_ptr: connectors.as_mut_ptr() as usize as u64,
+        count_connectors: connectors.len() as u32,
+        ..Default::default()
+    };
+    ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &mut res).ok()?;
+    connectors
+        .into_iter()
+        .find_map(|id| connector_property(fd, id, "panel orientation"))
+}
+
+fn connector_property(fd: RawFd, connector: u32, name: &str) -> Option<u64> {
+    let mut o = DrmModeObjGetProperties {
+        obj_id: connector,
+        obj_type: DRM_MODE_OBJECT_CONNECTOR,
+        ..Default::default()
+    };
+    ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &mut o).ok()?;
+    let mut ids = vec![0u32; o.count_props as usize];
+    let mut values = vec![0u64; o.count_props as usize];
+    o.props_ptr = ids.as_mut_ptr() as usize as u64;
+    o.prop_values_ptr = values.as_mut_ptr() as usize as u64;
+    ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &mut o).ok()?;
+    ids.into_iter().zip(values).find_map(|(id, value)| {
+        let mut p = DrmModeGetProperty {
+            prop_id: id,
+            ..Default::default()
+        };
+        ioctl(fd, DRM_IOCTL_MODE_GETPROPERTY, &mut p).ok()?;
+        let len = p.name.iter().position(|b| *b == 0)?;
+        (p.name[..len] == *name.as_bytes()).then_some(value)
+    })
 }
 
 /// Copies the part `r` of an upright picture (`src`, laid out as `info`
@@ -262,11 +351,13 @@ pub(crate) fn copy_turned(
         info.format.bytes_per_pixel(),
     );
     if turn == Turn::LeftUp {
-        for y in r.y as usize..(r.y + r.height) as usize {
-            let row = &src[y * info.stride..];
-            for x in r.x as usize..(r.x + r.width) as usize {
-                let to = (w - 1 - x) * dst_stride + y * bpp;
-                dst[to..to + bpp].copy_from_slice(&row[x * bpp..(x + 1) * bpp]);
+        // A framebuffer row at a time: its memory is not cached, so writes
+        // are fast in order only.
+        for x in r.x as usize..(r.x + r.width) as usize {
+            let to = &mut dst[(w - 1 - x) * dst_stride..];
+            for y in r.y as usize..(r.y + r.height) as usize {
+                let from = y * info.stride + x * bpp;
+                to[y * bpp..(y + 1) * bpp].copy_from_slice(&src[from..from + bpp]);
             }
         }
         return;
@@ -276,9 +367,30 @@ pub(crate) fn copy_turned(
         // The row's last pixel is the turned row's first.
         let first = w - (r.x + r.width) as usize;
         let to = &mut dst[(h - 1 - y) * dst_stride + first * bpp..][..r.width as usize * bpp];
-        for (d, p) in to.chunks_exact_mut(bpp).zip(from.chunks_exact(bpp).rev()) {
-            d.copy_from_slice(p);
+        match bpp {
+            4 => reverse_pixels::<4>(from, to, |word| word),
+            2 => reverse_pixels::<2>(from, to, |word| word.rotate_left(16)),
+            _ => reverse_pixels::<1>(from, to, u32::swap_bytes),
         }
+    }
+}
+
+/// Copies a row of pixels of `N` bytes from right to left, a word at a
+/// time: this runs for each full-screen frame.  `swap` reverses the pixels
+/// in a word.
+fn reverse_pixels<const N: usize>(from: &[u8], to: &mut [u8], swap: impl Fn(u32) -> u32) {
+    let (words, rest) = from.as_chunks::<4>();
+    let (start, to) = to.split_at_mut(rest.len());
+    for (d, p) in start
+        .as_chunks_mut::<N>()
+        .0
+        .iter_mut()
+        .zip(rest.as_chunks::<N>().0.iter().rev())
+    {
+        *d = *p;
+    }
+    for (d, p) in to.as_chunks_mut::<4>().0.iter_mut().zip(words.iter().rev()) {
+        *d = swap(u32::from_ne_bytes(*p)).to_ne_bytes();
     }
 }
 
@@ -319,11 +431,7 @@ impl DrmDisplay {
     /// dumb framebuffer per screen of `model`.
     pub fn open(model: Model) -> Result<DrmDisplay> {
         let mut last = HalError::Unavailable("no /dev/dri/card*".into());
-        for n in 0..4 {
-            let path = PathBuf::from(format!("/dev/dri/card{n}"));
-            if !path.exists() {
-                continue;
-            }
+        for path in cards() {
             match Self::open_card(&path, model) {
                 Ok(d) => return Ok(d),
                 Err(e) => last = e,
@@ -359,6 +467,7 @@ impl DrmDisplay {
             file,
             screens: Vec::new(),
         };
+        let main_turn = Turn::of(model, Screen::Main);
         let mut used_crtcs: Vec<u32> = Vec::new();
         for &conn_id in &conns {
             // First call probes and returns counts; second fetches arrays.
@@ -420,7 +529,7 @@ impl DrmDisplay {
             }
 
             let size = Size::new(mode.hdisplay, mode.vdisplay);
-            let main = Turn::picture(Turn::of(model, Screen::Main), size);
+            let main = Turn::picture(main_turn, size);
             let screen = if Some(size) == model.side_screen() {
                 Screen::Side
             } else if main == model.main_screen()
@@ -443,7 +552,11 @@ impl DrmDisplay {
                 );
             }
             used_crtcs.push(crtc_id);
-            let s = display.setup_screen(screen, model, conn_id, crtc_id, mode)?;
+            let turn = match screen {
+                Screen::Main => main_turn,
+                Screen::Side => Turn::of(model, Screen::Side),
+            };
+            let s = display.setup_screen(screen, model, turn, conn_id, crtc_id, mode)?;
             display.screens.push(s);
         }
         if display.screens.is_empty() {
@@ -459,6 +572,7 @@ impl DrmDisplay {
         &mut self,
         screen: Screen,
         model: Model,
+        turn: Option<Turn>,
         connector_id: u32,
         crtc_id: u32,
         mode: DrmModeModeinfo,
@@ -509,7 +623,6 @@ impl DrmDisplay {
                 return Err(HalError::last_os("DRM mmap"));
             }
             // A turned panel (see the top of this file).
-            let turn = Turn::of(model, screen);
             let size = Turn::picture(turn, Size::new(mode.hdisplay, mode.vdisplay));
             let stride = match turn {
                 Some(_) => size.width as usize * format.bytes_per_pixel(),
@@ -752,6 +865,13 @@ mod tests {
         assert_eq!(fb, [23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 
+    #[test]
+    fn the_connector_says_how_a_panel_is_turned() {
+        assert_eq!(Turn::from_orientation(0), None);
+        assert_eq!(Turn::from_orientation(1), Some(Turn::Half));
+        assert_eq!(Turn::from_orientation(2), Some(Turn::LeftUp));
+    }
+
     /// Four bytes a pixel stay in their order within the pixel.
     #[test]
     fn a_turned_pixel_keeps_its_bytes_in_order() {
@@ -765,6 +885,28 @@ mod tests {
         };
         copy_turned(&src, &info, &mut fb, 8, Rect::new(0, 0, 2, 1), Turn::Half);
         assert_eq!(fb, [5, 6, 7, 8, 1, 2, 3, 4]);
+    }
+
+    /// A row that is not a whole number of words turns pixel by pixel.
+    #[test]
+    fn a_row_turns_at_every_width() {
+        for format in [PixelFormat::R8, PixelFormat::Rgb565] {
+            let bpp = format.bytes_per_pixel();
+            for width in 1..=9 {
+                let info = FrameInfo {
+                    width: width as u16,
+                    height: 1,
+                    stride: width * bpp,
+                    format,
+                };
+                let src: Vec<u8> = (0..(width * bpp) as u8).collect();
+                let mut fb = vec![0; src.len()];
+                let all = Rect::new(0, 0, info.width, 1);
+                copy_turned(&src, &info, &mut fb, info.stride, all, Turn::Half);
+                let want: Vec<u8> = src.chunks(bpp).rev().flatten().copied().collect();
+                assert_eq!(fb, want, "{format:?}, {width} pixels");
+            }
+        }
     }
 
     /// The 4 x 3 picture into a framebuffer 3 pixels wide and 4 tall, in

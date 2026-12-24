@@ -665,13 +665,16 @@ impl EditScreen {
             self.field.w,
             th.line_h,
         );
-        c.text_in(
-            th.font(Font::Normal),
-            above,
-            self.hint,
-            th.secondary,
-            HAlign::Left,
-        );
+        // (The T57 has no room for a hint between the title and the field.)
+        if above.y >= body.y {
+            c.text_in(
+                th.font(Font::Normal),
+                above,
+                self.hint,
+                th.secondary,
+                HAlign::Left,
+            );
+        }
         self.kb.draw(c, th, keys);
     }
 }

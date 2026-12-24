@@ -1,0 +1,4 @@
+# proto: opendeskphone.config.v1.Config
+# The T53 and T53W, over T5x.txtpb: stock's contrast level.
+
+display { contrast: 6 }

@@ -47,17 +47,17 @@ pub struct Theme {
     /// The touch skin ([`Theme::touch`]).
     touch: bool,
     /// A touch skin of a phone with a dial pad and call keys (the VVX 500
-    /// and 600): its screens are laid out as on the phones with keys
+    /// and 600, and the T57): its screens are laid out as on the phones with keys
     /// ([`Theme::keyless`]).
     dial_keys: bool,
     /// How many of this skin's pixels a pixel of the color skin is, for a
     /// length that is the same to the eye ([`Theme::px`]): 2 on the D80's
-    /// touch skin, 1 on the others.
+    /// and the T57's touch skins, 1 on the others.
     pub scale: i32,
     /// The least width and height of what is touched (a button, a row):
-    /// 88 pixels on the D80, about 10 mm; 26 and 28 on the VVX 500 and
-    /// 600, about 6 mm, for a keyboard under an input; 0 on the skins
-    /// without touch.
+    /// 88 pixels on the D80 and 54 on the T57, about 10 mm; 26 and 28 on the
+    /// VVX 500 and 600, about 6 mm, for a keyboard under an input; 0 on the
+    /// skins without touch.
     pub touch_min: i32,
     /// The width of the back button at the left of a title bar
     /// ([`crate::widgets::title_bar`]); 0 where there is none.
@@ -183,6 +183,22 @@ static SMALL_GRAY_VVX: Theme = Theme {
     ..gray_theme(Skin::SmallGray)
 };
 static LARGE_GRAY: Theme = gray_theme(Skin::LargeGray);
+/// The large gray skin on the T53 and T53W (360x160), whose eight line keys
+/// are four at each side of the screen, with tabs centered on the ends of the
+/// lines printed beside the screen: y 21 to 108 at a pitch of 29 pixels.  The
+/// softkeys are centered at x 44, 135, 225, and 316.
+static LARGE_GRAY_T53: Theme = Theme {
+    width: 360,
+    soft_pitch: 90,
+    soft_w: 89,
+    tab_x: 256,
+    tab_w: 104,
+    tab_y: 7,
+    tab_h: 29,
+    idle_tab_x: 256,
+    left_tabs: 4,
+    ..gray_theme(Skin::LargeGray)
+};
 /// The mono skin (B10, B20, VVX 101, 150, 201: 132x64, one bit a pixel):
 /// the small gray skin's colors, in black and white only, with rows as
 /// tall as its text, and icons drawn in one bit for its rows, line-key
@@ -381,6 +397,36 @@ const COLOR_VVX_INIT: Theme = Theme {
     ..COLOR_INIT
 };
 
+/// The color skin on the T54 and T54W, whose ten line keys are five at each
+/// side of the screen.  The lines printed beside the screen, from each key,
+/// end at y 60 to 212 at a pitch of 38 pixels, and the tabs are centered on
+/// those ends.  The softkeys are centered at x 57, 180, 303, and 426.
+static COLOR_T54: Theme = Theme {
+    soft_x0: 4,
+    soft_pitch: 123,
+    soft_w: 106,
+    tab_y: 41,
+    tab_h: 38,
+    left_tabs: 5,
+    ..COLOR_VVX_INIT
+};
+
+/// The color skin on the T53C (480x320), whose eight line keys are four at
+/// each side of the screen, with tabs centered on the ends of the lines
+/// printed beside the screen: y 80 to 236 at a pitch of 52 pixels.  The outer
+/// softkeys are beside the screen, not below, so that the four labels share
+/// the width, each in the quarter its key is nearest to.
+static COLOR_T53C: Theme = Theme {
+    height: 320,
+    soft_x0: 2,
+    soft_pitch: 120,
+    soft_w: 116,
+    soft_y: 292,
+    tab_y: 54,
+    tab_h: 52,
+    left_tabs: 4,
+    ..COLOR_VVX_INIT
+};
 /// The touch skin: the color skin's colors, at the D80's size.
 ///
 /// From the bottom: softkey buttons in rows of four, each row
@@ -392,7 +438,9 @@ const COLOR_VVX_INIT: Theme = Theme {
 /// Only in a build with the feature `touch`: its fonts and icons are the
 /// largest there are, and the D40 thru D70 have no room for them.
 #[cfg(feature = "touch")]
-static TOUCH: Theme = Theme {
+static TOUCH: Theme = TOUCH_INIT;
+#[cfg(feature = "touch")]
+const TOUCH_INIT: Theme = Theme {
     skin: Skin::Touch,
     touch: true,
     scale: 2,
@@ -483,6 +531,39 @@ static VVX600: Theme = Theme {
     ..COLOR_VVX_INIT
 };
 
+/// The touch skin of the T57 and T57W (800x480, about 132 pixels to the
+/// inch): the D80's fonts and icons, laid out as the VVX 600's.  The lines
+/// are five tabs at each side of the screen, with the clock or the calls
+/// between them, above a bar of five softkey buttons.
+#[cfg(feature = "touch")]
+static T57: Theme = Theme {
+    skin: Skin::Color,
+    dial_keys: true,
+    touch_min: 54,
+    back_w: 64,
+    width: 800,
+    height: 480,
+    softkey_h: 64,
+    soft_x0: 4,
+    soft_pitch: 160,
+    soft_w: 156,
+    soft_y: 420,
+    soft_h: 56,
+    soft_per_row: 5,
+    tab_x: 600,
+    tab_w: 200,
+    tab_y: 64,
+    tab_h: 70,
+    idle_tab_x: 600,
+    left_tabs: 5,
+    header_h: 64,
+    line_h: 40,
+    row_h: 72,
+    title_h: 64,
+    pad: 10,
+    ..TOUCH_INIT
+};
+
 const fn gray_theme(skin: Skin) -> Theme {
     let large = matches!(skin, Skin::LargeGray);
     Theme {
@@ -565,10 +646,10 @@ const fn gray_theme(skin: Skin) -> Theme {
     }
 }
 
-/// True for a model with a touch skin (the D80, the VVX 500, and the VVX
-/// 600) in a build that has the touch skins (the feature `touch`); always
-/// false, and known to the compiler to be, in one that has not.  As
-/// [`Theme::touch`], for code that has the model and no theme.
+/// True for a model with a touch skin ([`Model::touchscreen`]) in a build
+/// that has the touch skins (the feature `touch`); always false, and known
+/// to the compiler to be, in one that has not.  As [`Theme::touch`], for code
+/// that has the model and no theme.
 #[inline(always)]
 pub(crate) const fn is_touch(model: Model) -> bool {
     cfg!(feature = "touch") && model.touchscreen()
@@ -1040,10 +1121,15 @@ impl Theme {
             Model::Vvx500 => &VVX500,
             #[cfg(feature = "touch")]
             Model::Vvx600 => &VVX600,
+            #[cfg(feature = "touch")]
+            Model::T57 | Model::T57W => &T57,
             _ if model.vvx300_series() => &SMALL_GRAY_VVX,
             Model::Vvx250 => &SMALL_COLOR_VVX250,
             Model::Vvx350 => &SMALL_COLOR_VVX350,
             Model::Vvx450 => &COLOR_VVX,
+            _ if model.t53_gray() => &LARGE_GRAY_T53,
+            Model::T53C => &COLOR_T53C,
+            Model::T54 | Model::T54W => &COLOR_T54,
             _ => Self::for_skin(model.skin().expect("the UI runs on a phone")),
         }
     }

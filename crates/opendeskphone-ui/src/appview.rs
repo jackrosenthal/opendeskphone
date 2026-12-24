@@ -220,9 +220,11 @@ impl Metrics {
         let skin = model.skin().expect("the UI runs on a phone");
         let (line, title, off, row, sb, color, back) = match skin {
             _ if model.vvx300_series() => (12, 16, 1, 12, 4, false, 0),
-            // (The VVX 500's and 600's touch skins' sizes.)
+            // (The sizes of the touch skins of the VVX 500, the VVX 600, and
+            // the T57.)
             _ if matches!(model, Model::Vvx500) => (20, 44, 3, 36, 6, true, 44),
             _ if matches!(model, Model::Vvx600) => (25, 48, 4, 40, 8, true, 48),
+            _ if model.t57_series() => (40, 64, 8, 72, 12, true, 64),
             Skin::SmallGray => (15, 15, 1, 15, 4, false, 0),
             Skin::LargeGray => (17, 17, 1, 17, 4, false, 0),
             Skin::Mono => (10, 8, 1, 9, 3, false, 0),

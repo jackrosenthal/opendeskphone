@@ -10,6 +10,7 @@
 //! touchscreens report one contact, in a range of their own, which is
 //! scaled to the screen's.
 
+use super::drm::Turn;
 use super::sys::*;
 use crate::*;
 use std::collections::VecDeque;
@@ -379,7 +380,7 @@ impl EvdevInput {
             devs,
             pending: VecDeque::new(),
             screen,
-            rotated: model.is_touch(),
+            rotated: Turn::of(model, Screen::Main) == Some(Turn::Half),
         })
     }
 

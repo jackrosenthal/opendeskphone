@@ -775,9 +775,26 @@ fn vvx600() {
     all_screens(Model::Vvx600);
 }
 
-/// The VVX's line keys, beside the keys at one or both sides of the
-/// screen.
-fn vvx_line_keys(model: Model, labels: &[&str]) {
+#[test]
+fn t53c() {
+    all_screens(Model::T53C);
+}
+#[test]
+fn t53w() {
+    all_screens(Model::T53W);
+}
+#[test]
+fn t57w() {
+    all_screens(Model::T57W);
+}
+#[test]
+fn t54w() {
+    all_screens(Model::T54W);
+}
+
+/// The line keys of the VVX and T5 series, beside the keys at one or both
+/// sides of the screen.
+fn line_keys(model: Model, labels: &[&str]) {
     let mut r = Rig::new(model);
     r.running();
     r.store.update::<Keys, _>(|k| {
@@ -794,14 +811,14 @@ fn vvx_line_keys(model: Model, labels: &[&str]) {
 }
 #[test]
 fn vvx300_line_keys() {
-    vvx_line_keys(
+    line_keys(
         Model::Vvx300,
         &["", "", "Erin", "Frank", "Sales Queue", "Parking 701"],
     );
 }
 #[test]
 fn vvx400_line_keys() {
-    vvx_line_keys(
+    line_keys(
         Model::Vvx400,
         &[
             "",
@@ -821,18 +838,18 @@ fn vvx400_line_keys() {
 }
 #[test]
 fn vvx250_line_keys() {
-    vvx_line_keys(Model::Vvx250, &["", "Erin", "Sales Queue", "Parking 701"]);
+    line_keys(Model::Vvx250, &["", "Erin", "Sales Queue", "Parking 701"]);
 }
 #[test]
 fn vvx350_line_keys() {
-    vvx_line_keys(
+    line_keys(
         Model::Vvx350,
         &["", "", "Erin", "Frank", "Sales Queue", "Parking 701"],
     );
 }
 #[test]
 fn vvx450_line_keys() {
-    vvx_line_keys(
+    line_keys(
         Model::Vvx450,
         &[
             "",
@@ -845,6 +862,62 @@ fn vvx450_line_keys() {
             "Heidi",
             "Ivan",
             "Judy",
+            "Sales Queue",
+            "Parking 701",
+        ],
+    );
+}
+
+#[test]
+fn t54w_line_keys() {
+    line_keys(
+        Model::T54W,
+        &[
+            "",
+            "",
+            "",
+            "",
+            "Erin",
+            "Frank",
+            "Grace",
+            "Heidi",
+            "Sales Queue",
+            "Parking 701",
+        ],
+    );
+}
+
+#[test]
+fn t53c_line_keys() {
+    line_keys(Model::T53C, &T53_LABELS);
+}
+#[test]
+fn t53w_line_keys() {
+    line_keys(Model::T53W, &T53_LABELS);
+}
+const T53_LABELS: [&str; 8] = [
+    "",
+    "",
+    "",
+    "",
+    "Erin",
+    "Frank",
+    "Sales Queue",
+    "Parking 701",
+];
+#[test]
+fn t57w_lines() {
+    line_keys(
+        Model::T57W,
+        &[
+            "",
+            "",
+            "",
+            "",
+            "Erin",
+            "Frank",
+            "Grace",
+            "Heidi",
             "Sales Queue",
             "Parking 701",
         ],
@@ -1113,6 +1186,11 @@ fn bluetooth() {
 #[test]
 fn bluetooth_vvx600() {
     bluetooth_shots(Model::Vvx600);
+}
+
+#[test]
+fn bluetooth_t57w() {
+    bluetooth_shots(Model::T57W);
 }
 
 fn bluetooth_shots(model: Model) {
@@ -1809,13 +1887,28 @@ fn vvx600_touch() {
     vvx_touch(Model::Vvx600);
 }
 
+/// Drags the list of the screen until its row `row` is on the screen.
+fn scroll_to(r: &mut Rig, row: u32) {
+    use opendeskphone_ui::Hit;
+    let h = r.model.main_screen().height;
+    let (from, to) = ((400, h * 25 / 32), (400, h * 15 / 64));
+    for _ in 0..8 {
+        if r.ui.canvas().hit_rect(Hit::Row { list: 0, row }).is_some() {
+            return;
+        }
+        r.sim.touch_drag(from, to, 8);
+        r.ui.pump();
+    }
+    panic!("no row {row}");
+}
+
 fn wifi_shots(model: Model) {
     use opendeskphone_ui::Hit;
     let mut r = Rig::new(model);
     r.running();
     r.store.update::<CallLog, _>(|l| l.missed_unseen = 0);
     r.ui.pump();
-    let touch_skin = model == Model::D80;
+    let touch_skin = model.touchscreen();
     // Row `n` of the list chosen: touched, or highlighted and selected.
     let choose = |r: &mut Rig, n: u32| {
         if touch_skin {
@@ -1961,8 +2054,7 @@ fn wifi_shots(model: Model) {
     // "Add hidden network", the last row: after the two saved and the
     // three others found.
     if touch_skin {
-        r.sim.touch_drag((400, 1000), (400, 300), 8);
-        r.ui.pump();
+        scroll_to(&mut r, 5);
     }
     choose(&mut r, 5);
     assert_eq!(r.ui.screen_name(), "wifi-hidden");
@@ -2011,6 +2103,7 @@ fn wifi_shots(model: Model) {
     r.ui.pump();
     r.show("network");
     if touch_skin {
+        scroll_to(&mut r, 10);
         touch(&mut r, Hit::Row { list: 0, row: 10 });
     } else {
         r.tap(Key::Up);
@@ -2031,6 +2124,11 @@ fn wifi() {
 #[test]
 fn wifi_d80() {
     wifi_shots(Model::D80);
+}
+
+#[test]
+fn wifi_t57w() {
+    wifi_shots(Model::T57W);
 }
 
 #[test]

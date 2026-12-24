@@ -165,6 +165,19 @@ impl Rules {
         tick_ms: 50,
     };
 
+    /// The same game in the field of a larger screen, above a floor `floor`
+    /// high.
+    pub const fn in_screen(self, width: u16, height: u16, floor: i32) -> Rules {
+        let mut r = self;
+        if width as i32 > r.width {
+            r.width = width as i32;
+        }
+        if height as i32 - floor > r.height {
+            r.height = height as i32 - floor;
+        }
+        r
+    }
+
     /// The highest and lowest top edge an opening can have.
     pub fn gap_range(&self) -> (i32, i32) {
         (self.margin, self.height - self.margin - self.gap)
@@ -333,10 +346,13 @@ impl Game {
 mod tests {
     use super::*;
 
-    const ALL: [Rules; 6] = [
+    const ALL: [Rules; 9] = [
         Rules::COLOR,
+        Rules::COLOR.in_screen(480, 320, 8),
+        Rules::COLOR.in_screen(800, 480, 8),
         Rules::SMALL_COLOR,
         Rules::LARGE_GRAY,
+        Rules::LARGE_GRAY.in_screen(360, 160, 4),
         Rules::SMALL_GRAY,
         Rules::MONO,
         Rules::TOUCH,

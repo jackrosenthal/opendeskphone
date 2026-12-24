@@ -220,7 +220,8 @@ pub async fn tail_logs(
 /// The keys a model has.
 fn model_keys(model: st::Model) -> Vec<pb::Key> {
     // The D80 has a touchscreen and no keys; the VVX 500 and 600 have a
-    // touchscreen, the dial pad, the audio keys, and Home.
+    // touchscreen, the dial pad, the audio keys, and Home; the T57 and T57W
+    // have call keys in place of Home.
     if model.is_touch() {
         return Vec::new();
     }
@@ -235,8 +236,12 @@ fn model_keys(model: st::Model) -> Vec<pb::Key> {
             Key::Mute,
             Key::Speaker,
             Key::Headset,
-            Key::Menu,
         ]);
+        if model.menu_key_is_home() {
+            keys.push(Key::Menu);
+        } else {
+            keys.extend([Key::Hold, Key::Transfer, Key::Redial, Key::Messages]);
+        }
         return keys.into_iter().map(convert::key).collect();
     }
     let mut keys: Vec<Key> = (1..=model.line_keys()).map(Key::Line).collect();

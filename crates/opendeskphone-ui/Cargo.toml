@@ -9,7 +9,7 @@ publish = false
 
 [features]
 default = ["touch"]
-# The touch skins of the D80, VVX 500, and VVX 600: the D80's fonts,
+# The touch skins of the D80, VVX 500, VVX 600, and T57W: the D80's fonts,
 # icons, and artwork (the largest of any skin), the on-screen keyboard,
 # and what the screens do only when they are touched.  On by default, so
 # that the simulator and the tests have every model.  The firmware of the

@@ -54,6 +54,9 @@ pub struct SysBacklight {
 /// The VVX 300 series' stock application (`drvLcdContrastSet` in `polyapp`) sets
 /// the UC1698's VBIAS potentiometer (of 0..=255) to 0x34 plus half the level
 /// (0..=32): 52 to 68.
+///
+/// The T53's driver takes stock's levels, 1 to 10 with 6 by default, and adds
+/// a level 0 below.
 const fn contrast_table(model: Model, screen: Screen) -> (u32, u32, u32) {
     match (model, screen) {
         (Model::B10 | Model::B20 | Model::B30, _) => (45, 1, 1),
@@ -61,6 +64,7 @@ const fn contrast_table(model: Model, screen: Screen) -> (u32, u32, u32) {
         (Model::D70, Screen::Side) => (120, 2, 1),
         (Model::D70, Screen::Main) => (324, 4, 1),
         (m, _) if m.vvx300_series() => (0x34, 1, 2),
+        (m, _) if m.t53_gray() => (0, 1, 1),
         _ => (240, 2, 1),
     }
 }
@@ -377,6 +381,7 @@ mod tests {
             (Model::D40, Screen::Main),
             (Model::D70, Screen::Main),
             (Model::D70, Screen::Side),
+            (Model::T53W, Screen::Main),
         ] {
             for l in 0..=10 {
                 assert_eq!(contrast_level(m, s, contrast_raw(m, s, l)), l);
@@ -407,6 +412,7 @@ mod tests {
         assert_eq!(parse_led_name("red:speaker"), Some((Lamp::Speaker, red)));
         assert_eq!(parse_led_name("red:status"), Some((Lamp::Message, red)));
         assert_eq!(parse_led_name("green:status"), Some((Lamp::Message, green)));
+        assert_eq!(parse_led_name(":backlight-1"), None);
         assert_eq!(parse_led_name("mmc0::"), None);
         assert_eq!(parse_led_name("blue:line-0"), None);
         assert_eq!(parse_led_name("green:line"), None);

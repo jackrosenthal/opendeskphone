@@ -190,9 +190,9 @@ impl Look {
     fn new() -> Look {
         let m = ui::get_metrics();
         let rules = match m.skin {
-            Skin::Color => Rules::COLOR,
+            Skin::Color => Rules::COLOR.in_screen(m.width, m.height, 8),
             Skin::Touch => Rules::TOUCH,
-            Skin::LargeGray => Rules::LARGE_GRAY,
+            Skin::LargeGray => Rules::LARGE_GRAY.in_screen(m.width, m.height, 4),
             Skin::SmallGray => Rules::SMALL_GRAY,
             Skin::Mono => Rules::MONO,
             Skin::SmallColor => Rules::SMALL_COLOR,

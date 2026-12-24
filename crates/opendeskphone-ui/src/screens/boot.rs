@@ -365,13 +365,24 @@ impl Screen for Boot {
         };
         // The color artwork carries the name; on gray the name is text, in
         // black, so that its edges get all four levels.
-        let icon = th.icon("splash");
+        // Where the artwork does not fit above the buttons, the name is text
+        // there too.
+        let below = gap_bar + bar_h + gap_text + th.line_h;
+        let icon = th
+            .icon("splash")
+            .filter(|i| th.gray || i.height() + below <= area.h);
+        let text_only = icon.is_none();
         let (icon_w, icon_h) = icon.map_or((0, 0), |i| (i.width(), i.height()));
+        let icon_h = if text_only {
+            th.font(Font::Large).height()
+        } else {
+            icon_h
+        };
         let name_gap = icon_w / 4;
         // The name in the large face, or the bold face where that is too
         // wide.
         let width = |f: Font| {
-            if th.gray {
+            if th.gray || text_only {
                 icon_w + name_gap + th.font(f).width(tr::PRODUCT)
             } else {
                 icon_w
@@ -383,13 +394,13 @@ impl Screen for Boot {
             Font::Bold
         };
         let (name_font, logo_w) = (th.font(name), width(name));
-        let block_h = icon_h + gap_bar + bar_h + gap_text + th.line_h;
+        let block_h = icon_h + below;
         let mut y = area.y + ((area.h - block_h) / 2).max(0);
         let x = area.x + (area.w - logo_w) / 2;
         if let Some(icon) = icon {
             c.icon(icon, x, y, th.fg);
         }
-        if th.gray {
+        if th.gray || text_only {
             let r = IRect::new(x + icon_w + name_gap, y, logo_w - icon_w - name_gap, icon_h);
             c.text_in(name_font, r, tr::PRODUCT, th.fg, HAlign::Left);
         }

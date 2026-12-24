@@ -15,7 +15,8 @@ pub fn common() -> Config {
 
 /// The board defaults: [`common`] overlaid with `defaults/base.txtpb` and
 /// the model's (on the VVX 300 series, `Vvx.txtpb`, then `Vvx300.txtpb`,
-/// and on the VVX 101, 150, and 201, `Vvx.txtpb`, then `VvxEntry.txtpb`).
+/// on the VVX 101, 150, and 201, `Vvx.txtpb`, then `VvxEntry.txtpb`, and on
+/// the T53 and T53W, `T5x.txtpb`, then `T53.txtpb`).
 /// An ATA has only [`common`] here: the rest of its defaults
 /// follow its line count and line country, which its board supplies to
 /// [`fxs`].
@@ -30,6 +31,8 @@ pub fn defaults(model: Model) -> Config {
             env!("OUT_DIR"),
             "/defaults-VvxEntry.pb"
         )))
+    } else if model.t53_gray() {
+        Some(include_bytes!(concat!(env!("OUT_DIR"), "/defaults-T53.pb")))
     } else {
         None
     };
@@ -114,10 +117,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_vvx_series_overlay_the_vvx_defaults() {
+    fn a_series_overlays_its_family() {
         let contrast = |m| defaults(m).display.as_option().and_then(|d| d.contrast);
         assert_eq!(contrast(Model::Vvx310), Some(12));
         assert_eq!(contrast(Model::Vvx201), Some(5));
         assert_eq!(contrast(Model::Vvx400), Some(0));
+        assert_eq!(contrast(Model::T53W), Some(6));
+        assert_eq!(contrast(Model::T54W), Some(0));
     }
 }
