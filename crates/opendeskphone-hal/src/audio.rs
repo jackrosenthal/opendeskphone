@@ -33,8 +33,9 @@ impl PcmDevice {
     }
     /// Devices that cannot be open together: on the Edge B the speaker and
     /// the handset, which share a microphone input; on the VVX the handset
-    /// and the headset, and elsewhere the speaker and the headset, which
-    /// share an APM channel.
+    /// and the headset, on the T5x all three, which share one PCM device,
+    /// and elsewhere the speaker and the headset, which share an APM
+    /// channel.
     pub const fn conflicts_with(self, other: PcmDevice, model: Model) -> bool {
         use PcmDevice::*;
         match model.family() {
@@ -44,6 +45,7 @@ impl PcmDevice {
             opendeskphone_state::Family::Vvx => {
                 matches!((self, other), (Handset, Headset) | (Headset, Handset))
             }
+            opendeskphone_state::Family::T5x => self.index() != other.index(),
             _ => matches!((self, other), (Speaker, Headset) | (Headset, Speaker)),
         }
     }
@@ -330,6 +332,14 @@ mod tests {
             board_gains(Model::Vvx500, PcmDevice::Headset).sidetone_db,
             Some(-29)
         );
+    }
+
+    #[test]
+    fn the_t5x_has_one_path_at_a_time() {
+        use PcmDevice::*;
+        for (a, b) in [(Speaker, Handset), (Handset, Headset), (Headset, Speaker)] {
+            assert!(a.conflicts_with(b, Model::T54W) && b.conflicts_with(a, Model::T57));
+        }
     }
 
     #[test]

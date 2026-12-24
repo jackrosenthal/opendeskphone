@@ -66,6 +66,7 @@ pub mod dtmf;
 pub mod engine;
 pub mod fake;
 pub mod jitter;
+mod limiter;
 pub mod net;
 pub mod ring;
 pub mod rtp;

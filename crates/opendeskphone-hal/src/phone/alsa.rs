@@ -19,6 +19,10 @@
 //! speakerphone on APM channel 0 and the handset and the headset sharing
 //! channel 1: port A, or on every model but the VVX 300 and 400, port B
 //! for the handset.
+//!
+//! The T5x's card, "Yealink T5x", has one PCM device for every path too.
+//! Each microphone has a capture channel and each output a playback channel
+//! ([`t5x_route`]), and the card's switches power the path's pins.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on ARM, i64 on the host
 
@@ -150,10 +154,49 @@ fn pcm_err(what: &str, e: std::io::Error) -> HalError {
     }
 }
 
+/// Where the voice is in a device's frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Frames {
+    channels: usize,
+    /// The voice's channel.  Playback leaves the others silent.  `None` is
+    /// the first channel in capture and every channel in playback.
+    voice: Option<usize>,
+}
+
+impl Frames {
+    const MONO: Frames = Frames {
+        channels: 1,
+        voice: None,
+    };
+    const STEREO: Frames = Frames {
+        channels: 2,
+        voice: None,
+    };
+
+    /// Mono samples as frames.
+    fn fill(self, mono: &[i16], frames: &mut Vec<i16>) {
+        frames.clear();
+        frames.resize(mono.len() * self.channels, 0);
+        for (frame, s) in frames.chunks_exact_mut(self.channels).zip(mono) {
+            match self.voice {
+                Some(channel) => frame[channel] = *s,
+                None => frame.fill(*s),
+            }
+        }
+    }
+
+    /// The voice in captured frames.
+    fn voice(self, frames: &[i16], mono: &mut [i16]) {
+        let channel = self.voice.unwrap_or(0);
+        for (m, frame) in mono.iter_mut().zip(frames.chunks_exact(self.channels)) {
+            *m = frame[channel];
+        }
+    }
+}
+
 struct Stream {
     file: File,
-    /// Samples a frame: 1, or on the D80 2.
-    channels: usize,
+    frames: Frames,
     buffer_frames: u32,
     /// The last transfer ended in an overrun or underrun.
     xrun: bool,
@@ -176,7 +219,7 @@ impl Stream {
     fn open(
         card: u32,
         device: u32,
-        channels: usize,
+        frames: Frames,
         playback: bool,
         rate: u32,
         cfg: &PcmConfig,
@@ -196,7 +239,7 @@ impl Stream {
         hw.set_mask(HW_PARAM_ACCESS, ACCESS_RW_INTERLEAVED);
         hw.set_mask(HW_PARAM_FORMAT, FORMAT_S16_LE);
         hw.set_mask(HW_PARAM_SUBFORMAT, SUBFORMAT_STD);
-        hw.set_int(HW_PARAM_CHANNELS, channels as u32);
+        hw.set_int(HW_PARAM_CHANNELS, frames.channels as u32);
         hw.set_int(HW_PARAM_RATE, rate);
         hw.set_int(HW_PARAM_PERIOD_SIZE, cfg.period_frames);
         hw.set_int(HW_PARAM_PERIODS, cfg.periods.max(2));
@@ -207,7 +250,7 @@ impl Stream {
             hw2.set_mask(HW_PARAM_ACCESS, ACCESS_RW_INTERLEAVED);
             hw2.set_mask(HW_PARAM_FORMAT, FORMAT_S16_LE);
             hw2.set_mask(HW_PARAM_SUBFORMAT, SUBFORMAT_STD);
-            hw2.set_int(HW_PARAM_CHANNELS, channels as u32);
+            hw2.set_int(HW_PARAM_CHANNELS, frames.channels as u32);
             hw2.set_int(HW_PARAM_RATE, rate);
             hw2.intervals[HW_PARAM_PERIOD_SIZE - HW_PARAM_FIRST_INTERVAL].min = cfg.period_frames;
             if ioctl(fd, SNDRV_PCM_IOCTL_HW_PARAMS, &mut *hw2).is_err() {
@@ -246,7 +289,7 @@ impl Stream {
         Ok((
             Stream {
                 file,
-                channels,
+                frames,
                 buffer_frames: buffer,
                 xrun: false,
             },
@@ -255,8 +298,8 @@ impl Stream {
         ))
     }
 
-    /// Transfers `frames` frames; `ptr` covers `frames * self.channels`
-    /// samples.
+    /// Transfers `frames` frames; `ptr` covers `frames` frames of
+    /// `self.frames.channels` samples.
     fn xfer(&mut self, req: u32, what: &str, ptr: *mut i16, frames: usize) -> Result<()> {
         let mut done = 0usize;
         while done < frames {
@@ -264,7 +307,7 @@ impl Stream {
                 result: 0,
                 // SAFETY of the pointer: `ptr` covers `frames` frames, and
                 // `done < frames`.
-                buf: unsafe { ptr.add(done * self.channels) } as *mut libc::c_void,
+                buf: unsafe { ptr.add(done * self.frames.channels) } as *mut libc::c_void,
                 frames: (frames - done) as c_ulong,
             };
             if let Err(e) = ioctl(self.file.as_raw_fd(), req, &mut x) {
@@ -290,24 +333,9 @@ struct AlsaPcm {
     capture: Option<Stream>,
     playback: Option<Stream>,
     open_set: Arc<Mutex<[bool; 3]>>,
-    /// The frames of a stereo device, for a transfer of mono samples.
-    stereo: Vec<i16>,
-}
-
-/// Mono samples as the frames of the D80's stereo device: the voice goes
-/// in the left channel, and the right, which the voice processor does not
-/// play, gets the same.
-pub(crate) fn mono_to_stereo(mono: &[i16], stereo: &mut Vec<i16>) {
-    stereo.clear();
-    stereo.extend(mono.iter().flat_map(|s| [*s, *s]));
-}
-
-/// The left channel of the D80's stereo frames: the voice.  The right
-/// channel is not driven.
-pub(crate) fn stereo_to_mono(stereo: &[i16], mono: &mut [i16]) {
-    for (m, frame) in mono.iter_mut().zip(stereo.as_chunks::<2>().0) {
-        *m = frame[0];
-    }
+    /// The frames of a device with more than one channel, for a transfer of
+    /// mono samples.
+    interleaved: Vec<i16>,
 }
 
 impl Pcm for AlsaPcm {
@@ -320,15 +348,15 @@ impl Pcm for AlsaPcm {
             .capture
             .as_mut()
             .ok_or_else(|| HalError::Invalid("PCM not opened for capture".into()))?;
-        if s.channels == 2 {
-            self.stereo.resize(2 * buf.len(), 0);
+        if s.frames.channels > 1 {
+            self.interleaved.resize(s.frames.channels * buf.len(), 0);
             s.xfer(
                 SNDRV_PCM_IOCTL_READI_FRAMES,
                 "read",
-                self.stereo.as_mut_ptr(),
+                self.interleaved.as_mut_ptr(),
                 buf.len(),
             )?;
-            stereo_to_mono(&self.stereo, buf);
+            s.frames.voice(&self.interleaved, buf);
             return Ok(());
         }
         s.xfer(
@@ -344,12 +372,12 @@ impl Pcm for AlsaPcm {
             .playback
             .as_mut()
             .ok_or_else(|| HalError::Invalid("PCM not opened for playback".into()))?;
-        if s.channels == 2 {
-            mono_to_stereo(buf, &mut self.stereo);
+        if s.frames.channels > 1 {
+            s.frames.fill(buf, &mut self.interleaved);
             return s.xfer(
                 SNDRV_PCM_IOCTL_WRITEI_FRAMES,
                 "write",
-                self.stereo.as_mut_ptr(),
+                self.interleaved.as_mut_ptr(),
                 buf.len(),
             );
         }
@@ -719,6 +747,7 @@ pub struct AlsaAudio {
     model: Model,
     /// The D80's card: one stereo PCM device, and a control for the path.
     one_device: bool,
+    t5x: bool,
 }
 
 /// The control of the D80's card that selects the path.  Its items are in
@@ -797,6 +826,99 @@ fn edge_b_route(device: PcmDevice) -> EdgeBRoute {
     }
 }
 
+/// The T5x card's routing of a path.  The headset's receiver and the
+/// handset's are the two sides of the headphone output, and the speaker is
+/// on the left of the line output.
+struct T5xRoute {
+    /// The microphone, counted from 1 as in the controls' names.  Its
+    /// samples are in the capture channel one below.
+    mic: usize,
+    /// The playback channel of the output.
+    output: usize,
+    /// The pins the path powers.
+    pins: [&'static str; 2],
+    /// The microphone's preamplifier: 0, 6.6, 13, or 20 dB.
+    boost: i32,
+    /// The gain after the preamplifier, in 1.5 dB steps from -18 dB.
+    capture: i32,
+    /// The output's volume: the speaker's 0 to 3 (-6, -3, -1.5, and 0 dB),
+    /// the others' in 1.5 dB steps from -39 dB.
+    volume: (&'static str, i32),
+}
+
+const T5X_CAPTURE_CHANNELS: usize = 8;
+const T5X_PINS: [&str; 6] = [
+    "Speaker",
+    "Handset",
+    "Headset",
+    "Handsfree Mic",
+    "Handset Mic",
+    "Headset Mic",
+];
+
+fn t5x_route(device: PcmDevice, model: Model) -> T5xRoute {
+    match device {
+        PcmDevice::Speaker => T5xRoute {
+            mic: 5,
+            output: 0,
+            pins: ["Speaker", "Handsfree Mic"],
+            boost: 3,
+            capture: 12,
+            volume: (
+                "Line Out Playback Volume",
+                if matches!(model, Model::T57 | Model::T57W) {
+                    0
+                } else {
+                    2
+                },
+            ),
+        },
+        PcmDevice::Handset => T5xRoute {
+            mic: 4,
+            output: 0,
+            pins: ["Handset", "Handset Mic"],
+            boost: 3,
+            capture: 12,
+            volume: ("Headphone Playback Volume", 30),
+        },
+        PcmDevice::Headset => T5xRoute {
+            mic: 3,
+            output: 1,
+            pins: ["Headset", "Headset Mic"],
+            boost: 3,
+            capture: 12,
+            volume: ("Headphone Playback Volume", 30),
+        },
+    }
+}
+
+/// Sends the T5x card's audio through `device`'s microphone and output, and
+/// powers down the other paths' pins.
+fn set_t5x_route(mixer: &mut dyn Mixer, device: PcmDevice, model: Model) -> Result<()> {
+    let route = t5x_route(device, model);
+    let mic = route.mic;
+    mixer.set(&format!("MIC{mic} Boost Volume"), &[route.boost])?;
+    mixer.set(&format!("MIC{mic} Capture Volume"), &[route.capture])?;
+    mixer.set(route.volume.0, &[route.volume.1])?;
+    // -6 dB: at 0 dB, tones distort from a third of full scale on.
+    mixer.set("DAC HPMIX Playback Volume", &[0])?;
+    let speaker = i32::from(device == PcmDevice::Speaker);
+    mixer.set("Line Out Playback Switch", &[speaker])?;
+    mixer.set("Headphone Playback Switch", &[1 - speaker])?;
+    for n in 1..=T5X_CAPTURE_CHANNELS {
+        mixer.set(&format!("MIC{n} Capture Switch"), &[i32::from(n == mic)])?;
+    }
+    // The old path's pins go off before the new path's come on.
+    for on in [false, true] {
+        for pin in T5X_PINS {
+            if route.pins.contains(&pin) == on {
+                mixer.set(&format!("{pin} Switch"), &[i32::from(on)])?;
+            }
+        }
+    }
+    Ok(())
+}
+
 impl AlsaAudio {
     pub fn open(model: Model) -> Result<AlsaAudio> {
         Ok(AlsaAudio {
@@ -809,20 +931,22 @@ impl AlsaAudio {
             rate: model.audio_rate(),
             open_set: Default::default(),
             one_device: model.is_touch(),
+            t5x: model.family() == opendeskphone_state::Family::T5x,
             model,
         })
     }
 }
 
 impl AlsaAudio {
-    /// Opens the streams of PCM device `number`, with `channels` samples a
-    /// frame, for the path `device`, which is marked busy while they are
-    /// open.
+    /// Opens the streams of PCM device `number`, with `capture` and
+    /// `playback` frames, for the path `device`, which is marked busy while
+    /// they are open.
     fn open_streams(
         &mut self,
         device: PcmDevice,
         number: u32,
-        channels: usize,
+        capture: Frames,
+        playback: Frames,
         config: PcmConfig,
     ) -> Result<Box<dyn Pcm>> {
         if config.period_frames == 0 || !(config.capture || config.playback) {
@@ -850,19 +974,19 @@ impl AlsaAudio {
             capture: None,
             playback: None,
             open_set: self.open_set.clone(),
-            stereo: Vec::new(),
+            interleaved: Vec::new(),
         };
         // On error `pcm` drops and clears the busy flag.
         if config.playback {
             let (s, period, periods) =
-                Stream::open(self.card, number, channels, true, self.rate, &config)?;
+                Stream::open(self.card, number, playback, true, self.rate, &config)?;
             pcm.config.period_frames = period;
             pcm.config.periods = periods;
             pcm.playback = Some(s);
         }
         if config.capture {
             let (s, period, periods) =
-                Stream::open(self.card, number, channels, false, self.rate, &config)?;
+                Stream::open(self.card, number, capture, false, self.rate, &config)?;
             pcm.config.period_frames = period;
             pcm.config.periods = periods;
             pcm.capture = Some(s);
@@ -890,7 +1014,7 @@ impl AlsaAudio {
         }
         mixer.set(D80_PATH_CONTROL, &[path])?;
         mixer.set(D80_VOLUME_CONTROL, &[D80_VOLUME])?;
-        self.open_streams(device, 0, 2, config)
+        self.open_streams(device, 0, Frames::STEREO, Frames::STEREO, config)
     }
 }
 
@@ -903,6 +1027,21 @@ impl Audio for AlsaAudio {
         if self.one_device {
             return self.open_one_device(device, device.index() as i32, false, config);
         }
+        if self.t5x {
+            let route = t5x_route(device, self.model);
+            let capture = Frames {
+                channels: T5X_CAPTURE_CHANNELS,
+                voice: Some(route.mic - 1),
+            };
+            let playback = Frames {
+                channels: 2,
+                voice: Some(route.output),
+            };
+            // Routed after the busy check, as the Edge B is below.
+            let pcm = self.open_streams(device, 0, capture, playback, config)?;
+            set_t5x_route(&mut AlsaMixer::open(self.card)?, device, self.model)?;
+            return Ok(pcm);
+        }
         let edge_b = self.model.family() == opendeskphone_state::Family::EdgeB;
         if edge_b {
             // Before the capture stream's prepare, which hands the setting
@@ -910,7 +1049,7 @@ impl Audio for AlsaAudio {
             let (name, item) = edge_b_route(device).canceller;
             AlsaMixer::open(self.card)?.set_item(name, item)?;
         }
-        let pcm = self.open_streams(device, device.index(), 1, config)?;
+        let pcm = self.open_streams(device, device.index(), Frames::MONO, Frames::MONO, config)?;
         if edge_b {
             // Routed after the busy check of `open_streams`, so a device
             // that is open keeps its route.
@@ -938,7 +1077,13 @@ impl Audio for AlsaAudio {
         let card = find_card_named(name)
             .ok_or_else(|| HalError::Unavailable(format!("no ALSA card named {name}")))?;
         // The card has one device, number 0 (the number `Speaker` has on
-        // the phone's own card), and its own busy flags.
+        // the phone's own card), and its own busy flags.  The T5x's I2S
+        // controller has no mono format.
+        let frames = if self.t5x {
+            Frames::STEREO
+        } else {
+            Frames::MONO
+        };
         let device = PcmDevice::Speaker;
         let mut pcm = AlsaPcm {
             device,
@@ -946,13 +1091,13 @@ impl Audio for AlsaAudio {
             capture: None,
             playback: None,
             open_set: Default::default(),
-            stereo: Vec::new(),
+            interleaved: Vec::new(),
         };
         if config.playback {
             let (s, period, periods) = Stream::open(
                 card,
                 device.index(),
-                1,
+                frames,
                 true,
                 crate::BLUETOOTH_RATE,
                 &config,
@@ -965,7 +1110,7 @@ impl Audio for AlsaAudio {
             let (s, period, periods) = Stream::open(
                 card,
                 device.index(),
-                1,
+                frames,
                 false,
                 crate::BLUETOOTH_RATE,
                 &config,
@@ -984,17 +1129,78 @@ unsafe impl Send for AlsaMixer {}
 
 #[cfg(test)]
 mod tests {
-    use super::{mono_to_stereo, playback_start_threshold, stereo_to_mono};
+    use super::*;
+    use std::collections::BTreeMap;
 
-    /// The D80's device is stereo with the voice in the left channel.
     #[test]
-    fn mono_samples_go_through_the_stereo_device() {
-        let mut stereo = vec![9; 3];
-        mono_to_stereo(&[1, -2, 3], &mut stereo);
-        assert_eq!(stereo, [1, 1, -2, -2, 3, 3]);
+    fn mono_samples_go_through_devices_with_more_channels() {
+        let mut frames = vec![9; 3];
+        Frames::STEREO.fill(&[1, -2, 3], &mut frames);
+        assert_eq!(frames, [1, 1, -2, -2, 3, 3]);
+        let right = Frames {
+            channels: 2,
+            voice: Some(1),
+        };
+        right.fill(&[1, -2], &mut frames);
+        assert_eq!(frames, [0, 1, 0, -2]);
         let mut mono = [0i16; 3];
-        stereo_to_mono(&[5, 100, 6, 200, 7, 300], &mut mono);
+        Frames::STEREO.voice(&[5, 100, 6, 200, 7, 300], &mut mono);
         assert_eq!(mono, [5, 6, 7]);
+        let eight = Frames {
+            channels: 8,
+            voice: Some(3),
+        };
+        let captured: Vec<i16> = (0..24).collect();
+        eight.voice(&captured, &mut mono);
+        assert_eq!(mono, [3, 11, 19]);
+    }
+
+    struct FakeMixer(BTreeMap<String, Vec<i32>>);
+
+    impl Mixer for FakeMixer {
+        fn controls(&mut self) -> Result<Vec<ControlInfo>> {
+            Ok(Vec::new())
+        }
+        fn get(&mut self, name: &str) -> Result<Vec<i32>> {
+            Ok(self.0[name].clone())
+        }
+        fn set(&mut self, name: &str, values: &[i32]) -> Result<()> {
+            self.0.insert(name.into(), values.to_vec());
+            Ok(())
+        }
+    }
+
+    /// Whichever path was open before, only the open path's pins and
+    /// microphone are on.
+    #[test]
+    fn a_t5x_path_turns_the_others_off() {
+        use PcmDevice::*;
+        let mut mixer = FakeMixer(BTreeMap::new());
+        for (device, mic, pins) in [
+            (Speaker, "MIC5", ["Handsfree Mic", "Speaker"]),
+            (Headset, "MIC3", ["Headset Mic", "Headset"]),
+            (Handset, "MIC4", ["Handset Mic", "Handset"]),
+            (Speaker, "MIC5", ["Handsfree Mic", "Speaker"]),
+        ] {
+            set_t5x_route(&mut mixer, device, Model::T54W).unwrap();
+            let on = |suffix: &str| -> Vec<&str> {
+                mixer
+                    .0
+                    .iter()
+                    .filter(|(_, v)| **v == [1])
+                    .filter_map(|(k, _)| k.strip_suffix(suffix))
+                    .collect()
+            };
+            assert_eq!(on(" Capture Switch"), [mic]);
+            let powered: Vec<&str> = on(" Switch")
+                .into_iter()
+                .filter(|k| T5X_PINS.contains(k))
+                .collect();
+            assert_eq!(powered, pins);
+            let speaker = i32::from(device == Speaker);
+            assert_eq!(mixer.0["Line Out Playback Switch"], [speaker]);
+            assert_eq!(mixer.0["Headphone Playback Switch"], [1 - speaker]);
+        }
     }
 
     #[test]

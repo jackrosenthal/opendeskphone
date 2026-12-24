@@ -17,7 +17,8 @@
 //!   Elsewhere nothing: the audio passes as it is.
 //! - The receive gain: applied to the samples on their way to the front
 //!   end.  The voice processor takes them as the far end's signal, at the
-//!   level they are played at.
+//!   level they are played at.  On the T5x, whose gain can exceed 0 dB,
+//!   through a limiter.
 //! - Codecs: G.722, with the `audio-codec` crate's coder, as the stock
 //!   firmware runs it in software too (its PJSIP's), and on the T5x that
 //!   crate's G.729 and Opus.  G.711 the engine runs itself, and G.726 has
@@ -42,6 +43,7 @@ use opendeskphone_vpm::{Codec, Error, Family};
 use crate::bands::NB;
 use crate::bands::{BandFrame, Combine2, SWB, Split2, WB, scale};
 use crate::device::{AudioPath, Dsp, DspResult};
+use crate::limiter::Limiter;
 
 const SLOTS: usize = crate::vpmdsp::SLOTS;
 
@@ -79,6 +81,7 @@ pub struct SoftDsp {
     canceller: Option<crate::aec::Canceller>,
     /// Receive gain of each path, Q12.
     gains: [i32; 3],
+    limiter: Option<Limiter>,
     dev_split: Split2,
     dev_combine: Combine2,
     stream_split: [Split2; SLOTS],
@@ -163,6 +166,7 @@ impl SoftDsp {
             #[cfg(feature = "canceller")]
             canceller: None,
             gains: [g.handset, g.headset, g.speaker].map(gain_q12),
+            limiter: None,
             dev_split: Split2::new(),
             dev_combine: Combine2::new(),
             stream_split: [const { Split2::new() }; SLOTS],
@@ -193,6 +197,15 @@ impl SoftDsp {
         SoftDsp { codecs, ..self }
     }
 
+    /// Limits what the receive gain takes past full scale, in place of
+    /// clipping.  Delays every path by 1 ms.
+    pub fn limiting(self) -> SoftDsp {
+        SoftDsp {
+            limiter: Some(Limiter::new()),
+            ..self
+        }
+    }
+
     fn slot(slot: usize) -> DspResult<usize> {
         if slot < SLOTS {
             Ok(slot)
@@ -221,6 +234,9 @@ impl Dsp for SoftDsp {
         self.gains[path.index()] = gain_q12(rx_gain_q8);
         self.dev_split.reset();
         self.dev_combine.reset();
+        if let Some(l) = &mut self.limiter {
+            *l = Limiter::new();
+        }
         #[cfg(feature = "canceller")]
         if let Some(c) = &mut self.canceller {
             c.start(path);
@@ -266,7 +282,11 @@ impl Dsp for SoftDsp {
     ) -> DspResult<()> {
         let pcm: &mut [i16; WB] = pcm.try_into().map_err(|_| Error::Invalid)?;
         self.dev_combine.run(&bands.nb, &bands.hi1, pcm);
-        scale(pcm, self.gains[path.index()]);
+        let gain = self.gains[path.index()];
+        match &mut self.limiter {
+            Some(l) => l.scale(pcm, gain),
+            None => scale(pcm, gain),
+        }
         #[cfg(feature = "canceller")]
         if let Some(c) = &mut self.canceller {
             c.played(pcm);
@@ -433,14 +453,14 @@ mod tests {
     /// power over the output's, in dB, first for a far end that talks alone
     /// and then for a near end that does.
     #[cfg(feature = "canceller")]
-    fn losses(path: AudioPath, on: bool) -> [f64; 2] {
+    fn losses(path: AudioPath, db: i16, on: bool) -> [f64; 2] {
         use std::collections::VecDeque;
 
         const ROOM: usize = 200;
         let control = Arc::new(CancellerControl::default());
         control.on.store(on, std::sync::atomic::Ordering::Relaxed);
-        let mut dsp = SoftDsp::with_canceller(control);
-        dsp.attach(path, 0, false).unwrap();
+        let mut dsp = SoftDsp::with_canceller(control).limiting();
+        dsp.attach(path, db * 256, false).unwrap();
         let mut seed = 1u32;
         let mut noise = move || {
             seed ^= seed << 13;
@@ -502,13 +522,18 @@ mod tests {
     #[cfg(feature = "canceller")]
     #[test]
     fn the_canceller_removes_echo_and_keeps_the_near_end() {
-        for path in AudioPath::ALL {
-            let [far, near] = losses(path, true);
-            println!("{path:?}: far end alone {far:.1} dB, near end alone {near:.1} dB");
-            assert!(far >= 20.0, "{path:?}: {far:.1} dB");
-            assert!(near < 6.0, "{path:?}: {near:.1} dB");
+        // At 9 dB, the limiter is at work.
+        for (path, db) in AudioPath::ALL
+            .map(|path| (path, 0))
+            .into_iter()
+            .chain([(AudioPath::Handset, 9)])
+        {
+            let [far, near] = losses(path, db, true);
+            println!("{path:?}, {db} dB: far end alone {far:.1} dB, near end alone {near:.1} dB");
+            assert!(far >= 20.0, "{path:?}, {db} dB: {far:.1} dB");
+            assert!(near < 6.0, "{path:?}, {db} dB: {near:.1} dB");
         }
-        let [far, near] = losses(AudioPath::Speaker, false);
+        let [far, near] = losses(AudioPath::Speaker, 0, false);
         assert!(
             far.abs() < 3.0 && near.abs() < 3.0,
             "off: {far:.1}, {near:.1} dB"

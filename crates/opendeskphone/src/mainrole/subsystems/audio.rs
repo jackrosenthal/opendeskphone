@@ -170,6 +170,10 @@ struct Inner {
     engine: Option<Engine>,
     why_no_engine: String,
     family: opendeskphone_vpm::Family,
+    /// The volume steps follow [`T5X_DB`].
+    t5x: bool,
+    /// The speaker's receive gain is the ringer's: see [`Inner::rings_alone`].
+    ring_gain_set: bool,
     /// The echo canceller on the ARM (the T5x's), which `dphone audio
     /// canceller` tunes.
     canceller: Option<Arc<opendeskphone_media::CancellerControl>>,
@@ -317,6 +321,20 @@ fn ring_gain_q12(level: u8) -> i32 {
     TABLE[level.min(VOLUME_MAX) as usize]
 }
 
+/// The T5x's gain for each volume step, before what a sound gets on top.
+const T5X_DB: [i16; VOLUME_MAX as usize + 1] = [-30, -26, -22, -18, -14, -10, -8, -6, -4, -2, 0];
+
+/// What the T5x's handset and wired headset, and the ringer, get on top of
+/// [`T5X_DB`], because they are too quiet without.  The engine limits what
+/// exceeds full scale.
+const T5X_EAR_DB: i16 = 9;
+const T5X_RINGER_DB: i16 = 12;
+
+/// [`T5X_DB`] in Q12 for the ringer, which is off at 0.  [`T5X_RINGER_DB`]
+/// comes with the speaker's receive gain.
+const T5X_RING_Q12: [i32; VOLUME_MAX as usize + 1] =
+    [0, 205, 325, 516, 817, 1295, 1631, 2053, 2584, 3254, 4096];
+
 fn tone_program(set: ToneSet, tone: Tone) -> Option<Program> {
     use opendeskphone_tones::{Tone as T, program};
     Some(match tone {
@@ -338,6 +356,8 @@ impl AudioService {
                 engine: None,
                 why_no_engine: "not started".into(),
                 family,
+                t5x: false,
+                ring_gain_set: false,
                 canceller: None,
                 software_codecs: None,
                 slots: [None; SLOTS],
@@ -632,7 +652,12 @@ impl AudioService {
         }
         let inner = self.inner.lock().unwrap();
         if inner.path == AudioPath::Headset {
+            let level = self.store.read::<Audio, _>(|a| a.headset_volume);
             let _ = inner.send(Ec::SetPath(None));
+            let _ = inner.send(Ec::SetRxGain {
+                path: MPath::Headset,
+                gain_q8: inner.rx_gain(MPath::Headset, level),
+            });
             let _ = inner.send(Ec::SetPath(Some(MPath::Headset)));
         }
     }
@@ -677,7 +702,7 @@ impl AudioService {
             inner.preview_sound = None;
             inner.ringing = source.is_some();
             let level = self.store.read::<Audio, _>(|a| a.ringer_volume);
-            let _ = inner.send(Ec::PlayRing(source, ring_gain_q12(level)));
+            let _ = inner.send(Ec::PlayRing(source, inner.ring_gain(level)));
         }
         self.refresh();
     }
@@ -882,18 +907,22 @@ impl AudioService {
             (None, false, true) => AudioPath::Speaker,
             (None, false, false) => AudioPath::None,
         };
-        if path != inner.path {
+        let rings_alone = inner.rings_alone();
+        if path != inner.path || rings_alone != inner.ring_gain_set {
+            inner.ring_gain_set = rings_alone;
             if let Some(mp) = to_media(path) {
-                let (default, level) = match path {
-                    AudioPath::Handset => (inner.default_gain(MPath::Handset), volumes.0),
-                    AudioPath::Headset => (inner.default_gain(MPath::Headset), volumes.1),
-                    _ => (inner.default_gain(MPath::Speaker), volumes.2),
+                let level = match path {
+                    AudioPath::Handset => volumes.0,
+                    AudioPath::Headset => volumes.1,
+                    _ => volumes.2,
                 };
                 let _ = inner.send(Ec::SetRxGain {
                     path: mp,
-                    gain_q8: rx_gain_q8(default, level),
+                    gain_q8: inner.rx_gain(mp, level),
                 });
             }
+        }
+        if path != inner.path {
             let _ = inner.send(Ec::SetPath(to_media(path)));
             inner.path = path;
         }
@@ -942,7 +971,7 @@ impl AudioService {
             let apply = |mp: MPath| {
                 let _ = inner.send(Ec::SetRxGain {
                     path: mp,
-                    gain_q8: rx_gain_q8(inner.default_gain(mp), level),
+                    gain_q8: inner.rx_gain(mp, level),
                 });
             };
             match target {
@@ -954,7 +983,7 @@ impl AudioService {
                     // on at the new volume; an app's sound file, which plays
                     // in the ring's place, is not the ringer's to scale.
                     if inner.ringing && inner.playback.is_none() {
-                        let _ = inner.send(Ec::SetRingGain(ring_gain_q12(level)));
+                        let _ = inner.send(Ec::SetRingGain(inner.ring_gain(level)));
                     }
                 }
             }
@@ -1033,7 +1062,7 @@ impl AudioService {
                 inner.ringing = true;
                 let source = super::ringtones::source(&inner.ringtone);
                 let level = self.store.read::<Audio, _>(|a| a.ringer_volume);
-                let _ = inner.send(Ec::PlayRing(Some(source), ring_gain_q12(level)));
+                let _ = inner.send(Ec::PlayRing(Some(source), inner.ring_gain(level)));
             } else if !inner.preview_is_volume {
                 // A ringtone picked in the settings is sounding; it ends
                 // by its own clock.
@@ -1257,6 +1286,39 @@ impl Inner {
         match &self.engine {
             Some(e) => e.send(cmd).map_err(|e| e.to_string()),
             None => Err(format!("audio is not available: {}", self.why_no_engine)),
+        }
+    }
+
+    /// Only the ringer sounds on a T5x, whose speaker volume is then left out
+    /// of the ring's level.
+    fn rings_alone(&self) -> bool {
+        self.t5x
+            && self.ringing
+            && self.tone.is_none()
+            && self.page.is_none()
+            && self.connected.is_empty()
+    }
+
+    fn rx_gain(&self, path: MPath, level: u8) -> i16 {
+        match path {
+            MPath::Speaker if self.rings_alone() => T5X_RINGER_DB * 256,
+            _ if self.t5x => {
+                let extra = match path {
+                    MPath::Handset => T5X_EAR_DB,
+                    MPath::Headset if !BLUETOOTH_VOICE.load(Relaxed) => T5X_EAR_DB,
+                    _ => 0,
+                };
+                (T5X_DB[level.min(VOLUME_MAX) as usize] + extra) * 256
+            }
+            _ => rx_gain_q8(self.default_gain(path), level),
+        }
+    }
+
+    fn ring_gain(&self, level: u8) -> i32 {
+        if self.t5x {
+            T5X_RING_Q12[level.min(VOLUME_MAX) as usize]
+        } else {
+            ring_gain_q12(level)
         }
     }
 
@@ -1557,6 +1619,7 @@ fn build_phone_without_dsp(
     let dsp = if model.family() == opendeskphone_state::Family::T5x {
         opendeskphone_media::SoftDsp::with_canceller(canceller.clone())
             .running(software_codecs(model))
+            .limiting()
     } else {
         opendeskphone_media::SoftDsp::new()
     };
@@ -1650,6 +1713,7 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>, opus_image: bool) -> A
     {
         let mut inner = service.inner.lock().unwrap();
         inner.software_codecs = without_dsp.then(|| software_codecs(model));
+        inner.t5x = ctx.model.family() == crate::model::Family::T5x;
         inner.canceller = (ctx.model.family() == crate::model::Family::T5x && !ctx.sim)
             .then(|| canceller.clone());
         inner.dsp_images = voice.and_then(|v| Some((v.firmware, v.opus_firmware?)));
@@ -2495,6 +2559,19 @@ mod tests {
         assert_eq!(ring_gain_q12(5), 4096);
         assert_eq!(ring_gain_q12(0), 0);
         assert!(ring_gain_q12(10) > ring_gain_q12(9));
+    }
+
+    #[test]
+    fn a_t5x_rings_at_the_ringers_volume_alone() {
+        let store = Store::new(opendeskphone_state::Model::T54W);
+        let svc = AudioService::new(store, opendeskphone_vpm::Family::Old);
+        let mut inner = svc.inner.lock().unwrap();
+        inner.t5x = true;
+        inner.ringing = true;
+        assert_eq!(inner.rx_gain(MPath::Speaker, 1), T5X_RINGER_DB * 256);
+        // A call waits while another is connected.
+        inner.connected.push(CallId(1));
+        assert_eq!(inner.rx_gain(MPath::Speaker, 1), -26 * 256);
     }
 
     #[test]

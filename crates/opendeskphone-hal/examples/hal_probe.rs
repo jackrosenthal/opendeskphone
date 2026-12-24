@@ -1,9 +1,10 @@
 //! Prints what the phone HAL backend finds on this machine.  Read-only
-//! except with `--draw`, `--lamps`, and `--tone`; `--help` lists the
-//! options.
+//! except with `--draw`, `--lamps`, `--tone`, and `--echo`; `--help` lists
+//! the options.
 
 use clap::Parser;
 use opendeskphone_hal::*;
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// Print what the phone HAL backend finds on this machine
@@ -21,9 +22,106 @@ struct Args {
     /// Play one second of 1 kHz on the handset
     #[arg(long)]
     tone: bool,
+    /// Play tone bursts on a path and record its microphone: prints the
+    /// levels and the delay from a write to its echo
+    #[arg(long, value_name = "speaker|handset|headset", value_parser = pcm_device)]
+    echo: Option<PcmDevice>,
+    /// The peak of the bursts of `--echo`, 0 for silence
+    #[arg(long, default_value_t = 6000)]
+    level: i16,
+    /// Write the recording of `--echo` to a file, as 16-bit mono samples
+    #[arg(long, value_name = "FILE", requires = "echo")]
+    save: Option<PathBuf>,
     /// Print key and hook events for this long
     #[arg(long, value_name = "SECONDS")]
     keys: Option<u64>,
+}
+
+fn pcm_device(name: &str) -> std::result::Result<PcmDevice, &'static str> {
+    match name {
+        "speaker" => Ok(PcmDevice::Speaker),
+        "handset" => Ok(PcmDevice::Handset),
+        "headset" => Ok(PcmDevice::Headset),
+        _ => Err("not a path"),
+    }
+}
+
+/// The gains the audio engine opens a path with.  The hardware layer
+/// applies the others' itself.
+fn board_gains_for(hal: &mut Hal, device: PcmDevice) -> Result<()> {
+    if matches!(hal.model.family(), Family::Old | Family::New | Family::Vvx) {
+        apply_board_gains(hal.audio.mixer()?.as_mut(), hal.model, device, 0)?;
+    }
+    Ok(())
+}
+
+/// Reads and writes 10 ms at a time, as the audio engine does, so that the
+/// delay found is the engine's.
+fn echo(hal: &mut Hal, device: PcmDevice, level: i16, save: Option<PathBuf>) -> Result<()> {
+    const TICKS: usize = 400;
+    // A burst starts every 100 ticks and lasts 30.
+    const CYCLE: usize = 100;
+    const BURST: usize = 30;
+    board_gains_for(hal, device)?;
+    let rate = hal.audio.rate() as usize;
+    let block = rate / 100;
+    let mut pcm = hal.audio.open(device, PcmConfig::voice(hal.model))?;
+    println!("  pcm config: {:?}", pcm.config());
+    let mut recording = vec![0i16; TICKS * block];
+    let mut xruns = 0;
+    for (tick, mic) in recording.chunks_exact_mut(block).enumerate() {
+        let tone: Vec<i16> = (0..block)
+            .map(|n| match tick % CYCLE < BURST {
+                true => {
+                    (f64::from(level)
+                        * (n as f64 * std::f64::consts::TAU * 1000.0 / rate as f64).sin())
+                        as i16
+                }
+                false => 0,
+            })
+            .collect();
+        for result in [pcm.read(mic), pcm.write(&tone)] {
+            match result {
+                Err(HalError::Xrun) => {
+                    xruns += 1;
+                    pcm.recover()?;
+                }
+                other => other?,
+            }
+        }
+    }
+    println!("  xruns: {xruns}");
+    if let Some(path) = save {
+        let bytes: Vec<u8> = recording.iter().flat_map(|s| s.to_le_bytes()).collect();
+        std::fs::write(&path, bytes).map_err(|e| HalError::io(path.display().to_string(), e))?;
+    }
+    // Skips the first cycle, in which the capture settles.
+    for (n, cycle) in recording.chunks_exact(CYCLE * block).enumerate().skip(1) {
+        let peak = |x: &[i16]| x.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+        let rms = |x: &[i16]| {
+            (x.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
+        };
+        let (quiet, loud) = (&cycle[60 * block..], &cycle[10 * block..BURST * block]);
+        let threshold = peak(quiet).saturating_mul(3).max(peak(loud) / 4);
+        let onset = cycle[..BURST * block]
+            .iter()
+            .position(|s| s.unsigned_abs() > threshold);
+        println!(
+            "  burst {n}: quiet peak {} RMS {:.0}, burst peak {} RMS {:.0}, delay {}",
+            peak(quiet),
+            rms(quiet),
+            peak(loud),
+            rms(loud),
+            match onset {
+                Some(samples) => format!(
+                    "{samples} samples, {:.1} ms",
+                    samples as f64 * 1000.0 / rate as f64
+                ),
+                None => "not found".into(),
+            }
+        );
+    }
+    Ok(())
 }
 
 fn main() {
@@ -141,8 +239,7 @@ fn main() {
     if args.tone {
         let rate = hal.audio.rate();
         let r = (|| -> Result<()> {
-            let mut mixer = hal.audio.mixer()?;
-            apply_board_gains(mixer.as_mut(), model, PcmDevice::Handset, 0)?;
+            board_gains_for(&mut hal, PcmDevice::Handset)?;
             let mut cfg = PcmConfig::voice(model);
             cfg.capture = false;
             let mut pcm = hal.audio.open(PcmDevice::Handset, cfg)?;
@@ -164,6 +261,11 @@ fn main() {
             Ok(())
         })();
         println!("tone: {r:?}");
+    }
+    if let Some(device) = args.echo {
+        println!("echo on {device:?}:");
+        let r = echo(&mut hal, device, args.level, args.save);
+        println!("  {r:?}");
     }
 
     let mut b = [0u8; 8];
