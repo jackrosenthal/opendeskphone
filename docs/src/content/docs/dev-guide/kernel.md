@@ -2,9 +2,9 @@
 title: "Kernel"
 ---
 
-The kernel is Linux 7.3.10 with three ports: to the Broadcom BCMRING family of processors, which the D40 thru D70 and the Polycom VVX series are built on; to the D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports; and to the DSP Group DVF99 family, which the Edge B series is built on.  The Linux source is not in the repository: the build downloads the Linux 7.3.10 release and applies `kernel/`.
+The kernel is Linux 7.3.10 with four ports: to the Broadcom BCMRING family of processors, which the D40 thru D70 and the Polycom VVX series are built on; to the D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports; to the DSP Group DVF99 family, which the Edge B series is built on; and to the Rockchip RK3308 in 32-bit mode, which the Yealink T5x series is built on.  The Linux source is not in the repository: the build downloads the Linux 7.3.10 release and applies `kernel/`.
 
-All three ports are in one source tree, and the build makes four kernels of the tree: one for the seven Digium BCMRING phones, one for the VVX series, one for the D80, and one for the Edge B series.  `nix/kernel.nix` is the recipe.
+All four ports are in one source tree, and the build makes five kernels of the tree: one for the seven Digium BCMRING phones, one for the VVX series, one for the D80, one for the Edge B series, and one for the T5x series.  `nix/kernel.nix` is the recipe.
 
 ## Source
 
@@ -12,7 +12,7 @@ All three ports are in one source tree, and the build makes four kernels of the 
 | --- | --- |
 | `kernel/patches/` | Changes to files that exist in Linux 7.3.10, one patch file for each feature, applied in the order of their file names. |
 | `kernel/files/` | Files that the ports add, at the paths they have in the kernel tree. |
-| `kernel/configs/` | Kernel configurations.  The BCMRING phones' kernel uses `bcmring_tiny_defconfig`, the VVX's `bcmring_tiny_defconfig` with the fragment `vvx.config`, the D80's `d80_defconfig`, and the Edge B series' `edge_b_defconfig`.  `bcmring_defconfig` is a larger configuration that the firmware build does not use. |
+| `kernel/configs/` | Kernel configurations.  The BCMRING phones' kernel uses `bcmring_tiny_defconfig`, the VVX's `bcmring_tiny_defconfig` with the fragment `vvx.config`, the D80's `d80_defconfig`, the Edge B series' `edge_b_defconfig`, and the T5x series' `t5x_defconfig`.  `bcmring_defconfig` is a larger configuration that the firmware build does not use. |
 
 ## The BCMRING phones' kernel
 
@@ -105,6 +105,68 @@ The kernel has no early-boot stage, so the kernel mounts the root file system th
 - **The kernel is fully preemptible (`CONFIG_PREEMPT`).**  The audio thread must run within 10 ms of the period interrupt that wakes the thread, or playback underruns.  With voluntary preemption, a task reading the root file system kept the processor for about 44 ms for each 128 KiB SquashFS block that the task decompressed, and the streams restarted.
 - **The B10's and B20's switch adds no tags.**  The RTL8304MB driver uses tag protocol `none`: every received frame arrives on `eth0`, and `lan` and `pc` report the links of the network and PC jacks.  The B30's switch tags frames (`rtl8_4`), so `lan` and `pc` carry the traffic of their jacks.
 - **`make dtbs_check` reports one problem, in the B30's device tree.**  The Ethernet switch has an `mdio` node, which the driver requires and the binding allows only for a switch on the other kind of bus.
+
+## The Yealink T5x series' kernel
+
+`nix build .#kernel-t5x` builds the tree with `t5x_defconfig`, for the T53, T53C, T53W, T54, T54W, T57, and T57W.  The phones are built on the Rockchip RK3308, four Cortex-A35 cores, with 64 MiB of RAM and 128 MiB of SPI NAND flash.  Linux supports the RK3308 on arm64 only, but Yealink's boot loader starts a 32-bit kernel, so the port builds the RK3308's drivers for 32-bit ARM and takes the arm64 `rk3308.dtsi`.
+
+One kernel serves the series, and only the device tree differs.  In `kernel/files/arch/arm/boot/dts/rockchip/`, `rk3308-yealink-t5x.dtsi` holds what the phones share, and each model's tree adds the display, the keymap, the line key LEDs, and the radio.
+
+- **The boot loader starts a `uImage` with ATAGs.**  The payload is the `zImage` with the model's device tree after it, loaded and entered at 0x02008000.  The kernel merges the command line from the ATAGs into the device tree.
+- **RAM starts at 2 MiB.**  The trusted firmware occupies the first 2 MiB.  `CONFIG_ARM_APPENDED_DTB_MEM_START` makes the `zImage` decompress the kernel to 0x00208000, by the device tree's memory node, instead of to the start of the trusted firmware.
+- **The boot loader's command line fills the buffer.**  The command line is about 950 characters, and the kernel's limit is 1024.  The kernel drops the boot loader's part when the device tree's `bootargs` and the boot loader's command line do not fit together, so the device trees have no `bootargs`.  Set a default in `t5x_defconfig` instead, e.g., `CONFIG_PANIC_TIMEOUT`.
+- **The boot loader's version adds stray words to the command line.**  `blversion=` holds unquoted spaces, so the kernel passes `(Jan`, `15`, and `2020,10:37:51)` to `init` as arguments, and `eth=`, `hwversion=`, and others as environment variables.
+- **The partition table comes from the boot loader** (`mtdparts=rk_nand:...`), and has 14 partitions of size 0.  The kernel keeps the 14 as empty MTD devices (`CONFIG_MTD_CMDLINE_PARTS_YEALINK`), because the boot loader names the root file system's partition by number: `ubi.mtd=8` for the first bank, and `ubi.mtd=17` for the second.  Without `mtdparts=`, the device tree gives the same partitions without the empty ones, so user space looks partitions up by name.
+- **The boot loader's partitions are read-only.**  The device tree marks `ubl`, `trust`, `uboot`, and `env` read-only, and a partition of `mtdparts=` that overlaps one of the regions is read-only too.
+- **The network and PC jacks are the DSA ports `lan` and `pc`** of an Ethernet switch, behind the processor's 100 Mbit/s RMII port.
+- **Yealink's firmware ciphers its UBIFS volumes** since version 96.86.0.5, with one key for all phones.  With `CONFIG_UBIFS_FS_YEALINK`, the kernel mounts such a volume, e.g., `cfg`.  Yealink's kernel reads plain and ciphered nodes side by side, so Open Desk Phone writes plain nodes and keeps only the superblock ciphered.  New volumes are plain, and have the older format that Yealink's Linux 4.9 can write: version 4, with LZO instead of zstd.
+- **Units of one model can have different Ethernet switches.**  The device tree has a node for each switch that Yealink's firmware supports: the QCA8334 (`qca8k`), the AR8236 (`ar9331`), the SR8334 (`qca8k`), and the RTL8363 (`rtl8365mb`).  Each driver reads the chip's ID, and only the driver that finds its chip registers the ports.  On units without a QCA8334, `qca8k` logs `Switch id detected ... but expected 13`, which is harmless.  Only the QCA8334 has been tested on a phone.  The other three follow the register writes of Yealink's firmware.
+- **`/dev/watchdog` is the processor's,** which cannot be stopped once started, and has a longest period of about 43 seconds.  The keypad's microcontroller has a second watchdog, `/dev/watchdog1`, which its driver turns off at startup.
+- **The microcontroller drives the line key LEDs and part of the backlight** over three GPIOs.  A message takes about 10 ms, so the LEDs cannot blink fast.
+- **Keys have the codes of the other phones,** from `digium-keys.h` with `DIGIUM_KEYS_PROPOSED`.  Line keys 7 to 10 are `BTN_TRIGGER_HAPPY7` to `BTN_TRIGGER_HAPPY10`.  The hook switch is `KEY_PHONE`, held while the handset is on the cradle.
+- **The T54W's panel is mounted upside down** (`rotation = <180>`).  The kernel does not rotate the picture.
+- **The T57W has a touch screen** and no line keys, and its mute and headset LEDs trade pins.  The touch driver, the module `goodix_ts`, writes the configuration table in `/lib/firmware/goodix_<id>_cfg.bin`, e.g., `goodix_911_cfg.bin`, to the controller.  Without the file, the controller keeps the table that it has.
+- **The T53W has a black-and-white display and scanned line key LEDs.**  The display's DRM driver, `st7586`, turns R8 and XRGB8888 frame buffers into black and white.  `st7586.gray=1` selects four gray levels, which Yealink's firmware does not use.  Contrast goes from 0 to 10 in `/sys/class/lcd/st7586/contrast`.  The line key LEDs are a matrix of GPIOs that `leds-yealink-t53` scans.  Some board revisions wire the matrix's last row to another pin, and the driver takes the revision from the keypad's microcontroller.
+- **The T53C has one of three panels.**  The driver, `panel-sitronix-st7796s`, reads a voltage on the SARADC to tell which, as the boot loader does.  The panel is portrait, and mounted on its side (`rotation = <270>`).
+- **The T53, T54, and T57 are the T53W, T54W, and T57W without the radios.**
+- **Sound is one PCM device.**  The card `Yealink T5x` plays the speaker on the line output, and the handset and the headset on the left and right headphone outputs.  Capture needs all eight channels: microphones 3, 4, and 5 are the headset, the handset, and the hands-free microphone.  `Yealink T5x Bluetooth` is a second card, for SCO.
+- **Wi-Fi, Bluetooth, the touch screen, USB audio, and zram are modules.**  The image has no `/sbin/modprobe`, so the firmware must load each module by name.  `modules.dep` does not name the SDIO controller and its power sequence, which `ath10k_sdio` needs: load `pwrseq_simple` and `dw_mmc-rockchip` too.
+- **Units of one model can have different processors.**  Some units have the RK3308C, whose pin drive strengths and temperature sensor differ from the RK3308's.  The pin control and thermal drivers read the chip ID, so one device tree serves both.  The boot loader sets the voltage of the Wi-Fi module's pins and the drive strengths of the display's pins for each board, so the device trees leave the settings alone.
+- **Units of one model can have different radios.**  The SDIO ID tells which.  The module `yealink-t5x-bluetooth` reads the ID and enables the matching Bluetooth controller in the device tree, so one device tree serves all units.  The T53, T53C, T54, and T57 have no radio, and use Yealink's USB dongles.  The firmware loads the modules by the ID (`crates/opendeskphone/src/init/modules.rs`):
+
+  | ID | Chip | Wi-Fi modules | Bluetooth modules |
+  | --- | --- | --- | --- |
+  | SDIO `0271:0701` | QCA9377 | `ath10k_sdio` | `hci_uart`, `yealink-t5x-bluetooth` |
+  | SDIO `02d0:a804` | BCM43013 | `brcmfmac`, `brcmfmac-cyw` | `hci_uart`, `yealink-t5x-bluetooth` |
+  | SDIO `024c:8733`, `024c:b821`, `024c:c80c`, `024c:c821` | RTL8821CS | `rtw88_8821cs` | `hci_uart`, `yealink-t5x-bluetooth` |
+  | USB `0cf3:9378` (WF50) | QCA9377 | `ath10k_usb` | |
+  | USB `148f:7601` (WF40) | MT7601U | `mt7601u` | |
+  | USB `0bda:c811` (WF40) | RTL8811CU | `rtw88_8821cu` | |
+  | USB `0a12:0001` (BT40, BT41, and BT42) | CSR8510 | | `btusb` |
+
+  Only the QCA9377 on SDIO is tested on a phone.
+- **The radios need firmware files that are not in the repository.**  Some are in linux-firmware, and the others are on the stock root file system, in `/phone/boot/firmware`, where the installer copies them from (`crates/opendeskphone-update/src/t5x/firmware.rs`):
+
+  | File in `/lib/firmware` | Source |
+  | --- | --- |
+  | `ath10k/QCA9377/hw1.0/firmware-sdio-5.bin` | linux-firmware |
+  | `ath10k/QCA9377/hw1.0/board.bin` | `bdwlan30.bin` |
+  | `qca/rampatch_00230302.bin` | `qca/rampatch_tlv_tf_1.1.tlv` |
+  | `qca/nvm_00230302.bin` | `qca/nvm_tlv_tf_1.1_master.bin` |
+  | `brcm/brcmfmac43012-sdio.bin` | `fw_bcm43013c1_ag.bin` |
+  | `brcm/brcmfmac43012-sdio.txt` | `nvram_ap6203bm.txt` |
+  | `brcm/brcmfmac43012-sdio.clm_blob` | `clm_bcm43013c1_ag.blob` |
+  | `brcm/BCM.hcd` | `bcm/BCM43013A0.hcd` |
+  | `rtw88/rtw8821c_fw.bin` | linux-firmware |
+  | `rtl_bt/rtl8821cs_fw.bin` | linux-firmware |
+  | `rtl_bt/rtl8821cs_config.bin` | `rtl/rtl8821cs_config` |
+  | `ath10k/QCA9377/hw1.1/firmware-usb-5.bin` | `otp.bin` and `athwlan.bin`, packed into ath10k's container |
+  | `ath10k/QCA9377/hw1.1/board.bin` | `fakeboar.bin` |
+  | `mediatek/mt7601u.bin` | linux-firmware |
+- **The BCM43013 and QCA9377 can lack a Bluetooth address.**  The firmware loads `yealink-t5x-bluetooth` with the phone's address, e.g., `bdaddr=00:11:22:33:44:55`.
+- **The BCM43013's Bluetooth audio starts at 16 kHz.**  Before each voice connection, `opendeskphone-bt` sets the rate, 8 kHz for a narrowband call, with vendor commands.
+- **Wi-Fi uses one data line at 50 MHz.**  Transfers on four lines fail with CRC errors.
+- **The kernel keeps its log for `pstore`** in the 64 KiB at 0x02f00000.
 
 ## Working on the kernel
 

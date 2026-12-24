@@ -87,6 +87,8 @@ jobs:
             artifact: boot0-edge-b
             files: result/edge-b-boot0.bin
 
+          - name: kernel-t5x
+
           - name: kernel-vvx
           # Each model's loader, with the loader's host tests.
           - name: boot0-vvx
@@ -445,7 +447,6 @@ jobs:
       - uses: ./.github/actions/nix-build
         with:
           cache: true
-          stores: nix-new-{kernel-bcmring,userland-bcmring,rootfs-bcmring,jffs2-mount,kernel-d80,d80,kernel-edge-b,kernel-vvx,vvx,smol-checks,tests,clippy}
 
       - run: nix flake check --print-build-logs
 

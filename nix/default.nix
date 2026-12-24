@@ -1,6 +1,6 @@
 # Everything the flake exports.  Each artifact is its own small derivation.
 # A piece of one platform's firmware is named for the platform: bcmring
-# (the D40 thru D70), d80, or edge-b (the B10, B20, and B30), e.g.,
+# (the D40 thru D70), d80, edge-b (the B10, B20, and B30), or t5x, e.g.,
 # kernel-bcmring, kernel-d80, and kernel-edge-b.  A piece of one model's is
 # named for the model, e.g., eff-d60.
 #
@@ -98,6 +98,7 @@
 #                          or an XMODEM boot
 #   loader-<model>         an OTA package of boot0-<model> alone
 #
+#
 # The Grandstream ATAs:
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
 #                          pram.bin and dram.bin
@@ -168,6 +169,26 @@ let
     dtbs = "nxp/imx/imx6dl-digium-d80.dtb";
     boards.d80 = "imx6dl-digium-d80";
     appendDtb = "imx6dl-digium-d80";
+    depmod = true;
+  };
+  boardsT5x = lib.genAttrs [
+    "t53"
+    "t53c"
+    "t53w"
+    "t54"
+    "t54w"
+    "t57"
+    "t57w"
+  ] (model: "rk3308-yealink-${model}");
+  # The Yealink T5x series kernel, one build for every model.  Wi-Fi,
+  # Bluetooth, the touch screen, USB audio, and zram are modules.
+  kernelT5x = pkgs.callPackage ./kernel.nix {
+    kernelSrc = root + "/kernel";
+    pname = "linux-t5x";
+    defconfig = "t5x_defconfig";
+    dtbTargets = lib.mapAttrsToList (_: dtb: "rockchip/${dtb}.dtb") boardsT5x;
+    dtbs = "rockchip/rk3308-yealink-*.dtb";
+    boards = boardsT5x;
     depmod = true;
   };
   # The Poly Edge B series kernel, one build for every model.  Its drivers
@@ -451,6 +472,7 @@ in
     kernel-d80 = kernelD80;
     kernel-edge-b = kernelEdgeB;
     kernel-vvx = kernelVvx;
+    kernel-t5x = kernelT5x;
     boot-d80 = image.d80.bootImage;
     recovery-d80 = image.d80.recoveryImage;
     rootfs-tree-d80 = image.d80.rootfsTree;
@@ -526,6 +548,7 @@ in
     kernel-d80 = kernelD80;
     kernel-edge-b = kernelEdgeB;
     kernel-vvx = kernelVvx;
+    kernel-t5x = kernelT5x;
     brush-bcmring = userland.brush;
     coreutils-bcmring = userland.coreutils;
     sed-bcmring = userland.sed;

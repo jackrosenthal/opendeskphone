@@ -1,0 +1,797 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * What the Yealink T5x phones share.  A model's tree adds the display, the
+ * keymap, the line key LEDs, and, for a model with Wi-Fi and
+ * Bluetooth, enables &bluetooth, &i2s_8ch_0, &sdmmc, and sound_bluetooth.
+ */
+
+#include <arm64/rockchip/rk3308.dtsi>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/pwm/pwm.h>
+
+#define DIGIUM_KEYS_PROPOSED
+#include "../broadcom/digium-keys.h"
+
+/ {
+	aliases {
+		ethernet0 = &gmac;
+		/* User space feeds /dev/watchdog, the first one. */
+		watchdog0 = &wdt;
+		watchdog1 = &mcu;
+	};
+
+	bt_sco: bt-sco {
+		compatible = "linux,bt-sco";
+		#sound-dai-cells = <1>;
+	};
+
+	/*
+	 * Units of one model have different radios.  The driver enables &uart4
+	 * and the controller that belongs to the SDIO ID.
+	 */
+	bluetooth: bluetooth {
+		compatible = "yealink,t5x-bluetooth";
+		yealink,radios = <0x0271 0x0701 &bt_qca9377>,
+				 <0x02d0 0xa804 &bt_bcm43013>,
+				 <0x024c 0x8733 &bt_rtl8821cs>,
+				 <0x024c 0xb821 &bt_rtl8821cs>,
+				 <0x024c 0xc80c &bt_rtl8821cs>,
+				 <0x024c 0xc821 &bt_rtl8821cs>;
+		status = "disabled";
+	};
+
+	/*
+	 * U-Boot's command line, about 950 characters, is appended to bootargs.
+	 * The kernel drops U-Boot's if the two exceed 2046.
+	 */
+	chosen {
+		stdout-path = "serial0:1500000n8";
+	};
+
+	/* The trusted firmware occupies the first 2 MiB. */
+	memory@200000 {
+		device_type = "memory";
+		reg = <0x0 0x200000 0x0 0x3e00000>;
+	};
+
+	backlight: backlight {
+		compatible = "led-backlight";
+		leds = <&backlight_pwm>, <&backlight_mcu>;
+		/* The stock firmware's PWM curve, which is a duty of 28% to 81% */
+		brightness-levels = <0 34 42 49 56 63 71 78 85 92 100>;
+		default-brightness-level = <8>;
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		/* High while the handset is on the cradle. */
+		key-hook {
+			label = "Hook";
+			gpios = <&gpio2 RK_PB4 GPIO_ACTIVE_HIGH>;
+			linux,code = <DGK_HOOK>;
+			debounce-interval = <150>;
+		};
+	};
+
+	gpio-leds {
+		compatible = "gpio-leds";
+
+		led-speaker {
+			gpios = <&gpio3 RK_PB4 GPIO_ACTIVE_LOW>;
+			color = <LED_COLOR_ID_GREEN>;
+			function = "speaker";
+		};
+
+		led_headset: led-headset {
+			gpios = <&gpio3 RK_PA7 GPIO_ACTIVE_LOW>;
+			color = <LED_COLOR_ID_GREEN>;
+			function = "headset";
+		};
+
+		led_mute: led-mute {
+			gpios = <&gpio3 RK_PB5 GPIO_ACTIVE_LOW>;
+			color = <LED_COLOR_ID_RED>;
+			function = LED_FUNCTION_MUTE;
+		};
+	};
+
+	keypad: keypad {
+		compatible = "gpio-matrix-keypad";
+		pinctrl-names = "default";
+		pinctrl-0 = <&keypad_pins>;
+		debounce-delay-ms = <30>;
+		col-scan-delay-us = <10>;
+		linux,no-autorepeat;
+		row-gpios = <&gpio0 RK_PB0 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PB1 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PB2 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PB3 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PB4 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PB6 GPIO_ACTIVE_HIGH>;
+		col-gpios = <&gpio0 RK_PA0 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PA1 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PA2 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PA3 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PA5 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PA6 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 RK_PA7 GPIO_ACTIVE_HIGH>;
+	};
+
+	mcu: led-controller {
+		compatible = "yealink,t54w-mcu";
+		cs-gpios = <&gpio4 RK_PB2 GPIO_ACTIVE_LOW>;
+		clk-gpios = <&gpio4 RK_PD6 GPIO_ACTIVE_HIGH>;
+		data-gpios = <&gpio4 RK_PC0 GPIO_ACTIVE_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		backlight_mcu: backlight {
+			/* led-backlight needs LEDs with equal maximums. */
+			max-brightness = <123>;
+			function = LED_FUNCTION_BACKLIGHT;
+			function-enumerator = <1>;
+		};
+
+		led@0 {
+			reg = <0>;
+			color = <LED_COLOR_ID_RED>;
+			function = LED_FUNCTION_STATUS;
+			default-state = "on";
+		};
+	};
+
+	pwm-leds {
+		compatible = "pwm-leds";
+
+		backlight_pwm: led {
+			pwms = <&pwm2 0 80000 PWM_POLARITY_INVERTED>;
+			/*
+			 * Limits level 100 to a duty cycle of 81%, the stock
+			 * firmware's maximum.
+			 */
+			max-brightness = <123>;
+			function = LED_FUNCTION_BACKLIGHT;
+			function-enumerator = <0>;
+		};
+	};
+
+	sdio_pwrseq: sdio-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		/* The BCM43013's Wi-Fi needs the clock, not only its Bluetooth. */
+		clocks = <&cru SCLK_RTC32K>;
+		clock-names = "ext_clock";
+		pinctrl-names = "default";
+		pinctrl-0 = <&wifi_enable>;
+		post-power-on-delay-ms = <200>;
+		reset-gpios = <&gpio2 RK_PA2 GPIO_ACTIVE_LOW>;
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "Yealink T5x";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,aux-devs = <&speaker_amp>;
+		simple-audio-card,widgets =
+			"Speaker", "Speaker",
+			"Headphone", "Handset",
+			"Headphone", "Headset",
+			"Microphone", "Handsfree Mic",
+			"Microphone", "Handset Mic",
+			"Microphone", "Headset Mic";
+		/* Which bias pin feeds which microphone is unknown. */
+		simple-audio-card,routing =
+			"Speaker Amp INL", "LINEOUT_L",
+			"Speaker Amp INR", "LINEOUT_R",
+			"Speaker", "Speaker Amp OUTL",
+			"Speaker", "Speaker Amp OUTR",
+			"Handset", "HPOUT_L",
+			"Headset", "HPOUT_R",
+			"MIC3", "Headset Mic",
+			"MIC4", "Handset Mic",
+			"MIC5", "Handsfree Mic",
+			"Headset Mic", "MICBIAS1",
+			"Headset Mic", "MICBIAS2",
+			"Handset Mic", "MICBIAS1",
+			"Handset Mic", "MICBIAS2",
+			"Handsfree Mic", "MICBIAS1",
+			"Handsfree Mic", "MICBIAS2";
+		simple-audio-card,pin-switches =
+			"Speaker", "Handset", "Headset",
+			"Handsfree Mic", "Handset Mic", "Headset Mic";
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s_8ch_2>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&codec>;
+		};
+	};
+
+	sound_bluetooth: sound-bluetooth {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "Yealink T5x Bluetooth";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,bitclock-master = <&bt_codec>;
+		simple-audio-card,frame-master = <&bt_codec>;
+		status = "disabled";
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s_8ch_0>;
+		};
+
+		bt_codec: simple-audio-card,codec {
+			sound-dai = <&bt_sco 1>;
+		};
+	};
+
+	speaker_amp: speaker-amplifier {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&gpio0 RK_PC4 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&speaker_enable>;
+		sound-name-prefix = "Speaker Amp";
+	};
+
+	vbus_host: regulator-vbus-host {
+		compatible = "regulator-fixed";
+		enable-active-high;
+		gpio = <&gpio0 RK_PC5 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&usb_enable>;
+		regulator-name = "vbus_host";
+	};
+
+	vcc_io: regulator-vcc-io {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_io";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+	};
+
+	vdd_core: regulator-vdd-core {
+		compatible = "pwm-regulator";
+		pwms = <&pwm0 0 5000 1>;
+		regulator-name = "vdd_core";
+		regulator-min-microvolt = <827000>;
+		regulator-max-microvolt = <1340000>;
+		regulator-settling-time-up-us = <250>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&codec {
+	rockchip,micbias-avdd-percent = <85>;
+	status = "okay";
+};
+
+&cpu0 {
+	cpu-supply = <&vdd_core>;
+};
+
+&gmac {
+	assigned-clocks = <&cru SCLK_MAC>, <&cru SCLK_MAC_RMII>;
+	assigned-clock-parents = <&mac_clkin>;
+	assigned-clock-rates = <0>, <25000000>;
+	clock_in_out = "input";
+	pinctrl-0 = <&rmiim1_pins &macm1_refclk>;
+	phy-supply = <&vcc_io>;
+	status = "okay";
+
+	fixed-link {
+		speed = <100>;
+		full-duplex;
+	};
+
+	mdio {
+		compatible = "snps,dwmac-mdio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		/* The switch needs time after reset before its ID is readable. */
+		reset-gpios = <&gpio4 RK_PB3 GPIO_ACTIVE_LOW>;
+		reset-delay-us = <50000>;
+		reset-post-delay-us = <20000>;
+
+		/*
+		 * Each phone has one of the four switches below.  The drivers
+		 * read the chip's ID, and only the one that finds its chip
+		 * registers the ports.  Except for the RTL8363, the switches
+		 * answer at 0x10 to 0x18 whatever `reg` says, so `reg` only
+		 * keeps the nodes apart.
+		 */
+		switch: ethernet-switch@10 {
+			compatible = "qca,qca8334";
+			reg = <0x10>;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+					ethernet = <&gmac>;
+					phy-mode = "rmii";
+
+					fixed-link {
+						speed = <100>;
+						full-duplex;
+					};
+				};
+
+				port@2 {
+					reg = <2>;
+					label = "lan";
+					phy-handle = <&switch_phy1>;
+					phy-mode = "internal";
+				};
+
+				port@3 {
+					reg = <3>;
+					label = "pc";
+					phy-handle = <&switch_phy2>;
+					phy-mode = "internal";
+				};
+			};
+
+			mdio {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				switch_phy1: ethernet-phy@1 {
+					reg = <1>;
+				};
+
+				switch_phy2: ethernet-phy@2 {
+					reg = <2>;
+				};
+			};
+		};
+
+		ethernet-switch@11 {
+			compatible = "qca,ar8236";
+			reg = <0x11>;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+					ethernet = <&gmac>;
+					phy-mode = "rmii";
+
+					fixed-link {
+						speed = <100>;
+						full-duplex;
+						pause;
+					};
+				};
+
+				port@2 {
+					reg = <2>;
+					label = "lan";
+					phy-handle = <&ar8236_phy1>;
+					phy-mode = "internal";
+				};
+
+				port@4 {
+					reg = <4>;
+					label = "pc";
+					phy-handle = <&ar8236_phy3>;
+					phy-mode = "internal";
+				};
+			};
+
+			mdio {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				ar8236_phy1: ethernet-phy@1 {
+					reg = <1>;
+				};
+
+				ar8236_phy3: ethernet-phy@3 {
+					reg = <3>;
+				};
+			};
+		};
+
+		ethernet-switch@12 {
+			compatible = "yealink,sr8334";
+			reg = <0x12>;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+					ethernet = <&gmac>;
+					phy-mode = "rmii";
+
+					fixed-link {
+						speed = <100>;
+						full-duplex;
+						pause;
+					};
+				};
+
+				port@1 {
+					reg = <1>;
+					label = "lan";
+					phy-handle = <&sr8334_phy1>;
+					phy-mode = "internal";
+				};
+
+				port@2 {
+					reg = <2>;
+					label = "pc";
+					phy-handle = <&sr8334_phy2>;
+					phy-mode = "internal";
+				};
+			};
+
+			mdio {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				sr8334_phy1: ethernet-phy@1 {
+					reg = <1>;
+				};
+
+				sr8334_phy2: ethernet-phy@2 {
+					reg = <2>;
+				};
+			};
+		};
+
+		ethernet-switch@0 {
+			compatible = "realtek,rtl8365mb";
+			reg = <0x0>;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@1 {
+					reg = <1>;
+					label = "lan";
+					phy-handle = <&rtl8363_phy1>;
+					phy-mode = "internal";
+				};
+
+				port@3 {
+					reg = <3>;
+					label = "pc";
+					phy-handle = <&rtl8363_phy3>;
+					phy-mode = "internal";
+				};
+
+				port@6 {
+					reg = <6>;
+					ethernet = <&gmac>;
+					phy-mode = "rev-rmii";
+
+					fixed-link {
+						speed = <100>;
+						full-duplex;
+						pause;
+					};
+				};
+			};
+
+			mdio {
+				compatible = "realtek,smi-mdio";
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				rtl8363_phy1: ethernet-phy@1 {
+					reg = <1>;
+					/* As in the stock driver */
+					eee-broken-100tx;
+					eee-broken-1000t;
+				};
+
+				rtl8363_phy3: ethernet-phy@3 {
+					reg = <3>;
+					/* As in the stock driver */
+					eee-broken-100tx;
+					eee-broken-1000t;
+				};
+			};
+		};
+	};
+};
+
+/* Bluetooth audio */
+&i2s_8ch_0 {
+	pinctrl-0 = <&i2s_8ch_0_sclktx &i2s_8ch_0_lrcktx
+		     &i2s_8ch_0_sdi0 &i2s_8ch_0_sdo2>;
+	rockchip,i2s-tx-route = <2 1 0 3>;
+	rockchip,trcm-sync-tx-only;
+};
+
+&gpio2 {
+	bt-wake-hog {
+		gpio-hog;
+		gpios = <RK_PB0 GPIO_ACTIVE_HIGH>;
+		line-name = "bt-wake";
+		output-high;
+	};
+};
+
+&i2s_8ch_2 {
+	#sound-dai-cells = <0>;
+	status = "okay";
+};
+
+&io_domains {
+	vccio0-supply = <&vcc_io>;
+	vccio1-supply = <&vcc_io>;
+	vccio2-supply = <&vcc_io>;
+	vccio3-supply = <&vcc_io>;
+	vccio4-supply = <&vcc_io>;
+	/*
+	 * VCCIO5 is 3.3 V or 1.8 V, depending on the board revision.  U-Boot
+	 * selects the voltage, and a supply here would override that.
+	 */
+	status = "okay";
+};
+
+&pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&rtc_32k>;
+
+	bluetooth {
+		bt_enable: bt-enable {
+			rockchip,pins = <2 RK_PA4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	sound {
+		speaker_enable: speaker-enable {
+			rockchip,pins = <0 RK_PC4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	usb {
+		usb_enable: usb-enable {
+			rockchip,pins = <0 RK_PC5 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	wifi {
+		wifi_enable: wifi-enable {
+			rockchip,pins = <2 RK_PA2 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	keypad {
+		/*
+		 * An idle column floats during a scan, so pull-downs keep a
+		 * pressed key from raising the row.
+		 */
+		keypad_pins: keypad-pins {
+			rockchip,pins =
+				<0 RK_PA0 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PA1 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PA2 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PA3 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PA5 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PA6 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PA7 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PB0 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PB1 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PB2 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PB3 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PB4 RK_FUNC_GPIO &pcfg_pull_down>,
+				<0 RK_PB6 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
+	};
+};
+
+&pwm0 {
+	pinctrl-0 = <&pwm0_pin_pull_down>;
+	status = "okay";
+};
+
+&pwm2 {
+	pinctrl-0 = <&pwm2_pin_pull_down>;
+	status = "okay";
+};
+
+&sfc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		/* the MTD name in U-Boot's mtdparts= */
+		label = "rk_nand";
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <4>;
+
+		/*
+		 * U-Boot's mtdparts= replaces the table, but the regions that
+		 * are read-only here stay so.
+		 */
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "ubl";
+				reg = <0x0 0x100000>;
+				read-only;
+			};
+
+			partition@100000 {
+				label = "trust";
+				reg = <0x100000 0x80000>;
+				read-only;
+			};
+
+			partition@180000 {
+				label = "uboot";
+				reg = <0x180000 0x100000>;
+				read-only;
+			};
+
+			partition@280000 {
+				label = "env";
+				reg = <0x280000 0x80000>;
+				read-only;
+			};
+
+			partition@300000 {
+				label = "userenv";
+				reg = <0x300000 0x80000>;
+			};
+
+			partition@380000 {
+				label = "rfs";
+				reg = <0x380000 0x3780000>;
+			};
+
+			partition@3b00000 {
+				label = "cfg";
+				reg = <0x3b00000 0xcc0000>;
+			};
+
+			partition@47c0000 {
+				label = "rfs2";
+				reg = <0x47c0000 0x3780000>;
+			};
+
+			partition@7f40000 {
+				label = "klog";
+				reg = <0x7f40000 0xc0000>;
+			};
+		};
+	};
+};
+
+/*
+ * D3 is also the flash chip's HOLD# pin.  A read on four lines can end with D3
+ * low, and without a pull-up the chip then ignores the bus for milliseconds,
+ * during which data, status, and registers all read as zeros.
+ */
+&sfc_bus4 {
+	rockchip,pins =
+		<3 RK_PA0 3 &pcfg_pull_up>,
+		<3 RK_PA1 3 &pcfg_pull_up>,
+		<3 RK_PA2 3 &pcfg_pull_up>,
+		<3 RK_PA3 3 &pcfg_pull_up>;
+};
+
+&sfc_clk {
+	rockchip,pins = <3 RK_PA5 3 &pcfg_pull_up>;
+};
+
+&sfc_cs0 {
+	rockchip,pins = <3 RK_PA4 3 &pcfg_pull_up>;
+};
+
+/*
+ * Wi-Fi.  The keypad uses GPIO4_D6 (sdmmc_pwren), and the stock
+ * firmware leaves GPIO0_A3 (sdmmc_det) as a GPIO.
+ */
+&sdmmc {
+	/* Four-bit data transfers fail with CRC errors at 3.3 V signaling. */
+	bus-width = <1>;
+	cap-sd-highspeed;
+	keep-power-in-suspend;
+	max-frequency = <50000000>;
+	mmc-pwrseq = <&sdio_pwrseq>;
+	/* The kernel can't switch the I/O voltage, VCCIO5. */
+	no-1-8-v;
+	no-mmc;
+	no-sd;
+	non-removable;
+	pinctrl-0 = <&sdmmc_clk &sdmmc_cmd &sdmmc_bus4>;
+};
+
+&tsadc {
+	status = "okay";
+};
+
+&u2phy {
+	status = "okay";
+};
+
+&u2phy_host {
+	phy-supply = <&vbus_host>;
+	status = "okay";
+};
+
+&u2phy_otg {
+	status = "okay";
+};
+
+&uart0 {
+	pinctrl-0 = <&uart0_xfer>;
+	status = "okay";
+};
+
+&uart4 {
+	uart-has-rtscts;
+
+	bt_bcm43013: bluetooth-bcm43013 {
+		compatible = "brcm,bcm43013a0-bt";
+		/* I2S, bus master, 16 kHz, 512 kHz bit clock */
+		brcm,bt-i2s-int-params = [01 01 01 02];
+		clocks = <&cru SCLK_RTC32K>;
+		clock-names = "lpo";
+		max-speed = <3000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_enable>;
+		shutdown-gpios = <&gpio2 RK_PA4 GPIO_ACTIVE_HIGH>;
+		status = "disabled";
+	};
+
+	bt_qca9377: bluetooth {
+		compatible = "qcom,qca9377-bt";
+		clocks = <&cru SCLK_RTC32K>;
+		enable-gpios = <&gpio2 RK_PA4 GPIO_ACTIVE_HIGH>;
+		max-speed = <3000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_enable>;
+		status = "disabled";
+	};
+
+	bt_rtl8821cs: bluetooth-rtl8821cs {
+		compatible = "realtek,rtl8821cs-bt", "realtek,rtl8723bs-bt";
+		enable-gpios = <&gpio2 RK_PA4 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_enable>;
+		status = "disabled";
+	};
+};
+
+&usb20_otg {
+	dr_mode = "host";
+	vbus-supply = <&vbus_host>;
+	status = "okay";
+};
+
+&usb_host_ehci {
+	status = "okay";
+};
+
+&usb_host_ohci {
+	status = "okay";
+};
+
+&wdt {
+	status = "okay";
+};

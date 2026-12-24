@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/dts-v1/;
+
+#include "rk3308-yealink-t5x.dtsi"
+
+/ {
+	model = "Yealink SIP-T57W";
+	compatible = "yealink,t57w", "rockchip,rk3308";
+
+	panel {
+		compatible = "yealink,t57w-lcd";
+		backlight = <&backlight>;
+		/* The backlight's enable pin */
+		enable-gpios = <&gpio2 RK_PA6 GPIO_ACTIVE_HIGH>;
+		power-supply = <&vcc_io>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&vop_out_panel>;
+			};
+		};
+	};
+};
+
+/* The microcontroller does not control this backlight. */
+/delete-node/ &backlight_mcu;
+
+&backlight {
+	leds = <&backlight_pwm>;
+	brightness-levels = <0 42 48 55 61 68 74 81 87 94 100>;
+};
+
+/* Limits level 100 to a duty cycle of 60%, the stock firmware's maximum */
+&backlight_pwm {
+	max-brightness = <167>;
+};
+
+&display_subsystem {
+	status = "okay";
+};
+
+&i2c0 {
+	status = "okay";
+
+	touchscreen@5d {
+		compatible = "goodix,gt911";
+		reg = <0x5d>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PC0 IRQ_TYPE_EDGE_FALLING>;
+		irq-gpios = <&gpio0 RK_PC0 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio0 RK_PC1 GPIO_ACTIVE_HIGH>;
+		touchscreen-size-x = <800>;
+		touchscreen-size-y = <480>;
+	};
+};
+
+&bluetooth {
+	status = "okay";
+};
+
+&i2s_8ch_0 {
+	status = "okay";
+};
+
+&keypad {
+	linux,keymap = <
+		MATRIX_KEY(0, 0, DGK_HOLD)
+		MATRIX_KEY(0, 1, DGK_3)
+		MATRIX_KEY(0, 2, DGK_1)
+		MATRIX_KEY(0, 3, DGK_2)
+		MATRIX_KEY(0, 4, DGK_HEADSET)
+		MATRIX_KEY(1, 0, DGK_TRANSFER)
+		MATRIX_KEY(1, 1, DGK_6)
+		MATRIX_KEY(1, 2, DGK_4)
+		MATRIX_KEY(1, 3, DGK_5)
+		MATRIX_KEY(1, 4, DGK_MUTE)
+		MATRIX_KEY(2, 0, DGK_MSGS)
+		MATRIX_KEY(2, 1, DGK_9)
+		MATRIX_KEY(2, 2, DGK_7)
+		MATRIX_KEY(2, 3, DGK_8)
+		MATRIX_KEY(2, 4, DGK_REDIAL)
+		MATRIX_KEY(3, 0, DGK_VOLUP)
+		MATRIX_KEY(3, 1, DGK_POUND)
+		MATRIX_KEY(3, 2, DGK_STAR)
+		MATRIX_KEY(3, 3, DGK_0)
+		MATRIX_KEY(3, 4, DGK_SPEAKER)
+		MATRIX_KEY(4, 0, DGK_VOLDOWN)
+	>;
+};
+
+/* The mute and headset LEDs trade pins on this model. */
+&led_headset {
+	gpios = <&gpio3 RK_PB5 GPIO_ACTIVE_LOW>;
+};
+
+&led_mute {
+	gpios = <&gpio3 RK_PA7 GPIO_ACTIVE_LOW>;
+};
+
+&pinctrl {
+	lcd {
+		/* U-Boot sets the drive strengths for the model and SoC. */
+		lcd_pins: lcd-pins {
+			rockchip,pins =
+				<1 RK_PA0 1 &pcfg_pull_none>,
+				<1 RK_PA1 1 &pcfg_pull_none>,
+				<1 RK_PA2 1 &pcfg_pull_none>,
+				<1 RK_PA3 1 &pcfg_pull_none>,
+				<1 RK_PA4 1 &pcfg_pull_none>,
+				<1 RK_PA5 1 &pcfg_pull_none>,
+				<1 RK_PA6 1 &pcfg_pull_none>,
+				<1 RK_PA7 1 &pcfg_pull_none>,
+				<1 RK_PB0 1 &pcfg_pull_none>,
+				<1 RK_PB1 1 &pcfg_pull_none>,
+				<1 RK_PB2 1 &pcfg_pull_none>,
+				<1 RK_PB3 1 &pcfg_pull_none>,
+				<1 RK_PB4 1 &pcfg_pull_none>,
+				<1 RK_PB5 1 &pcfg_pull_none>,
+				<1 RK_PB6 1 &pcfg_pull_none>,
+				<1 RK_PB7 1 &pcfg_pull_none>,
+				<1 RK_PC0 1 &pcfg_pull_none>,
+				<1 RK_PC1 1 &pcfg_pull_none>,
+				<1 RK_PC2 1 &pcfg_pull_none>,
+				<1 RK_PC3 1 &pcfg_pull_none>,
+				<1 RK_PC4 1 &pcfg_pull_none>,
+				<1 RK_PC5 1 &pcfg_pull_none>,
+				<1 RK_PC6 6 &pcfg_pull_none>,
+				<1 RK_PC7 6 &pcfg_pull_none>,
+				<2 RK_PB1 3 &pcfg_pull_none>,
+				<2 RK_PB2 3 &pcfg_pull_none>,
+				<2 RK_PB7 3 &pcfg_pull_none>,
+				<2 RK_PC0 3 &pcfg_pull_none>;
+		};
+	};
+};
+
+&sdmmc {
+	status = "okay";
+};
+
+&sound_bluetooth {
+	status = "okay";
+};
+
+&vop {
+	pinctrl-names = "default";
+	pinctrl-0 = <&lcd_pins>;
+	status = "okay";
+};
+
+&vop_out {
+	vop_out_panel: endpoint@0 {
+		reg = <0>;
+		remote-endpoint = <&panel_in>;
+	};
+};

@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/* The T54W without the built-in Wi-Fi and Bluetooth. */
+#include "rk3308-yealink-t54w.dts"
+
+/ {
+	model = "Yealink SIP-T54";
+	compatible = "yealink,t54", "rockchip,rk3308";
+};
+
+&bluetooth {
+	status = "disabled";
+};
+
+&i2s_8ch_0 {
+	status = "disabled";
+};
+
+&sdmmc {
+	status = "disabled";
+};
+
+&sound_bluetooth {
+	status = "disabled";
+};

@@ -1,0 +1,31 @@
+ARM: dts: rockchip: add the Yealink SIP-T54, T57, and T57W
+
+--- a/Documentation/devicetree/bindings/arm/rockchip.yaml
++++ b/Documentation/devicetree/bindings/arm/rockchip.yaml
+@@ -1409,9 +1409,13 @@ properties:
+           - const: xunlong,orangepi-cm5
+           - const: rockchip,rk3588s
+ 
+-      - description: Yealink SIP-T54W
++      - description: Yealink SIP-T54, T54W, T57, and T57W
+         items:
+-          - const: yealink,t54w
++          - enum:
++              - yealink,t54
++              - yealink,t54w
++              - yealink,t57
++              - yealink,t57w
+           - const: rockchip,rk3308
+ 
+       - description: Youyeetoo YY3588
+--- a/arch/arm/boot/dts/rockchip/Makefile
++++ b/arch/arm/boot/dts/rockchip/Makefile
+@@ -46,4 +46,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += \
+ 	rk3288-veyron-speedy.dtb \
+ 	rk3288-veyron-tiger.dtb \
+ 	rk3288-vyasa.dtb \
+-	rk3308-yealink-t54w.dtb
++	rk3308-yealink-t54.dtb \
++	rk3308-yealink-t54w.dtb \
++	rk3308-yealink-t57.dtb \
++	rk3308-yealink-t57w.dtb

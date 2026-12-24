@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/dts-v1/;
+
+#include "rk3308-yealink-t5x.dtsi"
+
+/ {
+	model = "Yealink SIP-T54W";
+	compatible = "yealink,t54w", "rockchip,rk3308";
+
+	panel {
+		compatible = "yealink,t54w-lcd";
+		backlight = <&backlight>;
+		power-supply = <&vcc_io>;
+		rotation = <180>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&vop_out_panel>;
+			};
+		};
+	};
+};
+
+&display_subsystem {
+	status = "okay";
+};
+
+&bluetooth {
+	status = "okay";
+};
+
+&i2s_8ch_0 {
+	status = "okay";
+};
+
+&keypad {
+	linux,keymap = <
+		MATRIX_KEY(0, 0, DGK_MUTE)
+		MATRIX_KEY(0, 1, DGK_HOLD)
+		MATRIX_KEY(0, 2, DGK_TRANSFER)
+		MATRIX_KEY(0, 3, DGK_SPEAKER)
+		MATRIX_KEY(0, 4, DGK_SOFT2)
+		MATRIX_KEY(0, 5, DGK_SOFT4)
+		MATRIX_KEY(0, 6, DGK_SOFT1)
+		MATRIX_KEY(1, 0, DGK_HEADSET)
+		MATRIX_KEY(1, 1, DGK_MSGS)
+		MATRIX_KEY(1, 2, DGK_REDIAL)
+		MATRIX_KEY(1, 3, DGK_POUND)
+		MATRIX_KEY(1, 4, DGK_SOFT3)
+		MATRIX_KEY(1, 5, DGK_LINE10)
+		MATRIX_KEY(1, 6, DGK_LINE5)
+		MATRIX_KEY(2, 0, DGK_3)
+		MATRIX_KEY(2, 1, DGK_6)
+		MATRIX_KEY(2, 2, DGK_9)
+		MATRIX_KEY(2, 3, DGK_0)
+		MATRIX_KEY(2, 5, DGK_LINE9)
+		MATRIX_KEY(2, 6, DGK_LINE4)
+		MATRIX_KEY(3, 0, DGK_2)
+		MATRIX_KEY(3, 1, DGK_5)
+		MATRIX_KEY(3, 2, DGK_8)
+		MATRIX_KEY(3, 3, DGK_STAR)
+		MATRIX_KEY(3, 4, DGK_VOLUP)
+		MATRIX_KEY(3, 5, DGK_LINE8)
+		MATRIX_KEY(3, 6, DGK_LINE3)
+		MATRIX_KEY(4, 0, DGK_1)
+		MATRIX_KEY(4, 1, DGK_4)
+		MATRIX_KEY(4, 2, DGK_7)
+		MATRIX_KEY(4, 3, DGK_DOWN)
+		MATRIX_KEY(4, 4, DGK_CANCEL)
+		MATRIX_KEY(4, 5, DGK_LINE7)
+		MATRIX_KEY(4, 6, DGK_LINE2)
+		MATRIX_KEY(5, 0, DGK_UP)
+		MATRIX_KEY(5, 1, DGK_RIGHT)
+		MATRIX_KEY(5, 2, DGK_SELECT)
+		MATRIX_KEY(5, 3, DGK_LEFT)
+		MATRIX_KEY(5, 4, DGK_VOLDOWN)
+		MATRIX_KEY(5, 5, DGK_LINE6)
+		MATRIX_KEY(5, 6, DGK_LINE1)
+	>;
+};
+
+&mcu {
+	led@1 {
+		reg = <1>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <0>;
+	};
+
+	led@2 {
+		reg = <2>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <1>;
+	};
+
+	led@3 {
+		reg = <3>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <2>;
+	};
+
+	led@4 {
+		reg = <4>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <3>;
+	};
+
+	led@5 {
+		reg = <5>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <4>;
+	};
+
+	led@6 {
+		reg = <6>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <0>;
+	};
+
+	led@7 {
+		reg = <7>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <1>;
+	};
+
+	led@8 {
+		reg = <8>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <2>;
+	};
+
+	led@9 {
+		reg = <9>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <3>;
+	};
+
+	led@a {
+		reg = <10>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <4>;
+	};
+
+	led@b {
+		reg = <11>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <5>;
+	};
+
+	led@c {
+		reg = <12>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <6>;
+	};
+
+	led@d {
+		reg = <13>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <7>;
+	};
+
+	led@e {
+		reg = <14>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <8>;
+	};
+
+	led@f {
+		reg = <15>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <9>;
+	};
+
+	led@10 {
+		reg = <16>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <5>;
+	};
+
+	led@11 {
+		reg = <17>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <6>;
+	};
+
+	led@12 {
+		reg = <18>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <7>;
+	};
+
+	led@13 {
+		reg = <19>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <8>;
+	};
+
+	led@14 {
+		reg = <20>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <9>;
+	};
+};
+
+&pinctrl {
+	lcd {
+		/* U-Boot sets the drive strengths for the model and SoC. */
+		lcd_pins: lcd-pins {
+			rockchip,pins =
+				<1 RK_PA0 1 &pcfg_pull_none>,
+				<1 RK_PA1 1 &pcfg_pull_none>,
+				<1 RK_PA2 1 &pcfg_pull_none>,
+				<1 RK_PA3 1 &pcfg_pull_none>,
+				<1 RK_PA4 1 &pcfg_pull_none>,
+				<1 RK_PA5 1 &pcfg_pull_none>,
+				<1 RK_PA6 1 &pcfg_pull_none>,
+				<1 RK_PA7 1 &pcfg_pull_none>,
+				<1 RK_PB0 1 &pcfg_pull_none>,
+				<1 RK_PB1 1 &pcfg_pull_none>,
+				<1 RK_PB2 1 &pcfg_pull_none>,
+				<1 RK_PB3 1 &pcfg_pull_none>,
+				<1 RK_PB4 1 &pcfg_pull_none>,
+				<1 RK_PB5 1 &pcfg_pull_none>,
+				<1 RK_PB6 1 &pcfg_pull_none>,
+				<1 RK_PB7 1 &pcfg_pull_none>,
+				<1 RK_PC0 1 &pcfg_pull_none>,
+				<1 RK_PC1 1 &pcfg_pull_none>,
+				<1 RK_PC2 1 &pcfg_pull_none>,
+				<1 RK_PC3 1 &pcfg_pull_none>,
+				<1 RK_PC4 1 &pcfg_pull_none>;
+		};
+	};
+};
+
+&sdmmc {
+	status = "okay";
+};
+
+&sound_bluetooth {
+	status = "okay";
+};
+
+&vop {
+	pinctrl-names = "default";
+	pinctrl-0 = <&lcd_pins>;
+	status = "okay";
+};
+
+&vop_out {
+	vop_out_panel: endpoint@0 {
+		reg = <0>;
+		remote-endpoint = <&panel_in>;
+	};
+};

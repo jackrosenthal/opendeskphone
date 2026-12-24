@@ -10,6 +10,7 @@
 #   edge_b_defconfig                  the Poly Edge B series (DVF9918)
 #   bcmring_tiny_defconfig with the   the Polycom VVX series (BCM11186)
 #   vvx.config fragment
+#   t5x_defconfig                     the Yealink T5x series (RK3308)
 #
 # With `init`, the kernel image carries an initramfs with one program: for
 # the D40 thru D70 the early-boot stage (crates/opendeskphone-early), which
