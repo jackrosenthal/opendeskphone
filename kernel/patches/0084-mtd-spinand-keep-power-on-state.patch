@@ -1,0 +1,347 @@
+mtd: spinand: keep the chip's power-on state while idle
+
+The core disables on-die ECC when a chip is probed and for each raw access,
+e.g., a check for a bad block, and enables ECC again only before the next
+access that needs ECC.  Probing also leaves the last die selected.  These
+settings outlive a reset of the SoC, since only power or a reset command
+restores the chip's defaults.
+
+The boot loaders and the vendor kernel of the Yealink T5x phones read the
+configuration but never enable ECC.  After a warm reset from Linux, they
+write pages without ECC bytes, which later read as errors.
+
+Enable on-die ECC from the probe on, and again after each raw access, and
+select the first die after each operation.  Where ECC cannot hide a bad
+block marker, read and write markers with ECC enabled.  Repeat a failed write
+of the configuration.
+
+Locking the OTP area of the ESMT and Micron chips returned with the chip in
+OTP mode, because the checks for errors were inverted.
+
+--- a/drivers/mtd/nand/spi/core.c
++++ b/drivers/mtd/nand/spi/core.c
+@@ -164,7 +164,7 @@ static int spinand_get_cfg(struct spinan
+ static int spinand_set_cfg(struct spinand_device *spinand, u8 cfg)
+ {
+ 	struct nand_device *nand = spinand_to_nand(spinand);
+-	int ret;
++	int ret, tries = 3;
+ 
+ 	if (WARN_ON(spinand->cur_target < 0 ||
+ 		    spinand->cur_target >= nand->memorg.ntargets))
+@@ -173,7 +173,10 @@ static int spinand_set_cfg(struct spinan
+ 	if (spinand->cfg_cache[spinand->cur_target] == cfg)
+ 		return 0;
+ 
+-	ret = spinand_write_reg_op(spinand, REG_CFG, cfg);
++	/* A mode that is left on by mistake is worse than a delay */
++	do {
++		ret = spinand_write_reg_op(spinand, REG_CFG, cfg);
++	} while (ret && --tries);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -310,6 +313,54 @@ static int spinand_ecc_enable(struct spi
+ 			       enable ? CFG_ECC_ENABLE : 0);
+ }
+ 
++static bool spinand_has_ondie_ecc(struct spinand_device *spinand)
++{
++	struct nand_device *nand = spinand_to_nand(spinand);
++
++	return nand->ecc.ctx.conf.engine_type == NAND_ECC_ENGINE_TYPE_ON_DIE;
++}
++
++/*
++ * The chip's registers outlive a reset of the SoC, at any time and without
++ * a shutdown.  Boot loaders and other kernels may count on the power-on
++ * defaults, so that a chip left without ECC gets pages without ECC bytes.
++ * Keep on-die ECC enabled and the first die selected whenever the chip is idle.
++ */
++static void spinand_restore_ecc(struct spinand_device *spinand)
++{
++	if (spinand_has_ondie_ecc(spinand) && spinand_ecc_enable(spinand, true))
++		dev_err_ratelimited(&spinand->spimem->spi->dev,
++				    "failed to enable on-die ECC\n");
++}
++
++static void spinand_restore_target(struct spinand_device *spinand)
++{
++	int tries = 3;
++
++	while (spinand_select_target(spinand, 0) && --tries)
++		;
++}
++
++static int spinand_init_ecc(struct spinand_device *spinand)
++{
++	struct nand_device *nand = spinand_to_nand(spinand);
++	unsigned int target;
++	int ret;
++
++	for (target = 0; target < nand->memorg.ntargets; target++) {
++		ret = spinand_select_target(spinand, target);
++		if (ret)
++			return ret;
++
++		ret = spinand_ecc_enable(spinand,
++					 spinand_has_ondie_ecc(spinand));
++		if (ret)
++			return ret;
++	}
++
++	return spinand_select_target(spinand, 0);
++}
++
+ static int spinand_cont_read_enable(struct spinand_device *spinand,
+ 				    bool enable)
+ {
+@@ -744,16 +795,8 @@ static int spinand_lock_block(struct spi
+ 	return spinand_write_reg_op(spinand, REG_BLOCK_LOCK, lock);
+ }
+ 
+-/**
+- * spinand_read_page() - Read a page
+- * @spinand: the spinand device
+- * @req: the I/O request
+- *
+- * Return: 0 or a positive number of bitflips corrected on success.
+- * A negative error code otherwise.
+- */
+-int spinand_read_page(struct spinand_device *spinand,
+-		      const struct nand_page_io_req *req)
++static int __spinand_read_page(struct spinand_device *spinand,
++			       const struct nand_page_io_req *req)
+ {
+ 	struct nand_device *nand = spinand_to_nand(spinand);
+ 	u8 status;
+@@ -784,15 +827,26 @@ int spinand_read_page(struct spinand_dev
+ }
+ 
+ /**
+- * spinand_write_page() - Write a page
++ * spinand_read_page() - Read a page
+  * @spinand: the spinand device
+  * @req: the I/O request
+  *
+  * Return: 0 or a positive number of bitflips corrected on success.
+  * A negative error code otherwise.
+  */
+-int spinand_write_page(struct spinand_device *spinand,
+-		       const struct nand_page_io_req *req)
++int spinand_read_page(struct spinand_device *spinand,
++		      const struct nand_page_io_req *req)
++{
++	int ret;
++
++	ret = __spinand_read_page(spinand, req);
++	spinand_restore_ecc(spinand);
++
++	return ret;
++}
++
++static int __spinand_write_page(struct spinand_device *spinand,
++				const struct nand_page_io_req *req)
+ {
+ 	struct nand_device *nand = spinand_to_nand(spinand);
+ 	u8 status;
+@@ -827,6 +881,25 @@ int spinand_write_page(struct spinand_de
+ 	return nand_ecc_finish_io_req(nand, (struct nand_page_io_req *)req);
+ }
+ 
++/**
++ * spinand_write_page() - Write a page
++ * @spinand: the spinand device
++ * @req: the I/O request
++ *
++ * Return: 0 or a positive number of bitflips corrected on success.
++ * A negative error code otherwise.
++ */
++int spinand_write_page(struct spinand_device *spinand,
++		       const struct nand_page_io_req *req)
++{
++	int ret;
++
++	ret = __spinand_write_page(spinand, req);
++	spinand_restore_ecc(spinand);
++
++	return ret;
++}
++
+ static int spinand_mtd_regular_page_read(struct mtd_info *mtd, loff_t from,
+ 					 struct mtd_oob_ops *ops,
+ 					 unsigned int *max_bitflips)
+@@ -973,6 +1046,7 @@ end_cont_read:
+ 	 * when we expect them to, so take the register based approach.
+ 	 */
+ 	spinand_cont_read_enable(spinand, false);
++	spinand_restore_ecc(spinand);
+ 
+ 	return ret;
+ }
+@@ -1060,6 +1134,7 @@ static int spinand_mtd_read(struct mtd_i
+ 			mtd->ecc_stats.corrected - old_stats.corrected;
+ 	}
+ 
++	spinand_restore_target(spinand);
+ 	mutex_unlock(&spinand->lock);
+ 
+ 	return ret ? ret : max_bitflips;
+@@ -1095,14 +1170,30 @@ static int spinand_mtd_write(struct mtd_
+ 		ops->oobretlen += iter.req.ooblen;
+ 	}
+ 
++	spinand_restore_target(spinand);
+ 	mutex_unlock(&spinand->lock);
+ 
+ 	return ret;
+ }
+ 
++/*
++ * A factory marker has at least 8 zero bits.  With a weaker on-die ECC, the
++ * marker reads as bad even if ECC covers it, so there is no need to disable ECC.
++ */
++static unsigned int spinand_marker_mode(struct spinand_device *spinand)
++{
++	struct nand_device *nand = spinand_to_nand(spinand);
++
++	return spinand_has_ondie_ecc(spinand) &&
++	       nanddev_get_ecc_requirements(nand)->strength < 8 ?
++		MTD_OPS_PLACE_OOB : MTD_OPS_RAW;
++}
++
+ static bool spinand_isbad(struct nand_device *nand, const struct nand_pos *pos)
+ {
+ 	struct spinand_device *spinand = nand_to_spinand(nand);
++	struct mtd_info *mtd = nanddev_to_mtd(nand);
++	struct mtd_ecc_stats stats = mtd->ecc_stats;
+ 	u8 marker[2] = { };
+ 	struct nand_page_io_req req = {
+ 		.type = NAND_PAGE_READ,
+@@ -1110,7 +1201,7 @@ static bool spinand_isbad(struct nand_de
+ 		.ooblen = sizeof(marker),
+ 		.ooboffs = 0,
+ 		.oobbuf.in = marker,
+-		.mode = MTD_OPS_RAW,
++		.mode = spinand_marker_mode(spinand),
+ 	};
+ 	int ret;
+ 
+@@ -1123,6 +1214,9 @@ static bool spinand_isbad(struct nand_de
+ 		spinand_read_page(spinand, &req);
+ 	}
+ 
++	/* The page of a bad block need not have valid ECC bytes */
++	mtd->ecc_stats = stats;
++
+ 	if (marker[0] != 0xff || marker[1] != 0xff)
+ 		return true;
+ 
+@@ -1139,6 +1233,7 @@ static int spinand_mtd_block_isbad(struc
+ 	nanddev_offs_to_pos(nand, offs, &pos);
+ 	mutex_lock(&spinand->lock);
+ 	ret = nanddev_isbad(nand, &pos);
++	spinand_restore_target(spinand);
+ 	mutex_unlock(&spinand->lock);
+ 
+ 	return ret;
+@@ -1154,7 +1249,7 @@ static int spinand_markbad(struct nand_d
+ 		.ooboffs = 0,
+ 		.ooblen = sizeof(marker),
+ 		.oobbuf.out = marker,
+-		.mode = MTD_OPS_RAW,
++		.mode = spinand_marker_mode(spinand),
+ 	};
+ 	int ret;
+ 
+@@ -1182,6 +1277,7 @@ static int spinand_mtd_block_markbad(str
+ 	nanddev_offs_to_pos(nand, offs, &pos);
+ 	mutex_lock(&spinand->lock);
+ 	ret = nanddev_markbad(nand, &pos);
++	spinand_restore_target(spinand);
+ 	mutex_unlock(&spinand->lock);
+ 
+ 	return ret;
+@@ -1224,6 +1320,7 @@ static int spinand_mtd_erase(struct mtd_
+ 
+ 	mutex_lock(&spinand->lock);
+ 	ret = nanddev_mtd_erase(mtd, einfo);
++	spinand_restore_target(spinand);
+ 	mutex_unlock(&spinand->lock);
+ 
+ 	return ret;
+@@ -1239,6 +1336,7 @@ static int spinand_mtd_block_isreserved(
+ 	nanddev_offs_to_pos(nand, offs, &pos);
+ 	mutex_lock(&spinand->lock);
+ 	ret = nanddev_isreserved(nand, &pos);
++	spinand_restore_target(spinand);
+ 	mutex_unlock(&spinand->lock);
+ 
+ 	return ret;
+@@ -1891,7 +1989,7 @@ static void spinand_mtd_resume(struct mt
+ 	if (ret)
+ 		return;
+ 
+-	spinand_ecc_enable(spinand, false);
++	spinand_init_ecc(spinand);
+ }
+ 
+ static int spinand_mtd_suspend(struct mtd_info *mtd)
+@@ -1971,11 +2069,14 @@ static int spinand_init(struct spinand_d
+ 	nand->ecc.defaults.engine_type = NAND_ECC_ENGINE_TYPE_ON_DIE;
+ 	nand->ecc.ondie_engine = &spinand_ondie_ecc_engine;
+ 
+-	spinand_ecc_enable(spinand, false);
+ 	ret = nanddev_ecc_engine_init(nand);
+ 	if (ret)
+ 		goto err_cleanup_nanddev;
+ 
++	ret = spinand_init_ecc(spinand);
++	if (ret)
++		goto err_cleanup_ecc_engine;
++
+ 	/*
+ 	 * Continuous read can only be enabled with an on-die ECC engine, so the
+ 	 * ECC initialization must have happened previously.
+--- a/drivers/mtd/nand/spi/esmt.c
++++ b/drivers/mtd/nand/spi/esmt.c
+@@ -197,15 +197,15 @@ static int f50l1g41lb_otp_lock(struct sp
+ 
+ 	ret = spinand_upd_cfg(spinand, ESMT_F50L1G41LB_CFG_OTP_LOCK,
+ 			      ESMT_F50L1G41LB_CFG_OTP_LOCK);
+-	if (!ret)
++	if (ret)
+ 		return ret;
+ 
+ 	ret = spi_mem_exec_op(spinand->spimem, &write_op);
+-	if (!ret)
++	if (ret)
+ 		goto out;
+ 
+ 	ret = spi_mem_exec_op(spinand->spimem, &exec_op);
+-	if (!ret)
++	if (ret)
+ 		goto out;
+ 
+ 	ret = spinand_wait(spinand,
+--- a/drivers/mtd/nand/spi/micron.c
++++ b/drivers/mtd/nand/spi/micron.c
+@@ -292,15 +292,15 @@ static int mt29f2g01abagd_otp_lock(struc
+ 	ret = spinand_upd_cfg(spinand,
+ 			      MICRON_MT29F2G01ABAGD_CFG_OTP_LOCK,
+ 			      MICRON_MT29F2G01ABAGD_CFG_OTP_LOCK);
+-	if (!ret)
++	if (ret)
+ 		return ret;
+ 
+ 	ret = spi_mem_exec_op(spinand->spimem, &write_op);
+-	if (!ret)
++	if (ret)
+ 		goto out;
+ 
+ 	ret = spi_mem_exec_op(spinand->spimem, &exec_op);
+-	if (!ret)
++	if (ret)
+ 		goto out;
+ 
+ 	ret = spinand_wait(spinand,

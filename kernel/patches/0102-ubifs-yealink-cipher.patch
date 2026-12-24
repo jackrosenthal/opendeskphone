@@ -1,0 +1,328 @@
+ubifs: exchange volumes with Yealink's firmware
+
+Since version 96.86.0.5, the firmware of Yealink's phones ciphers the UBIFS
+volumes that it formats, with a key that all phones share.  Mount such volumes
+for reading and writing, and keep them readable for that firmware.
+
+Format new volumes so that the firmware's Linux 4.9 mounts them, i.e., with
+version 4 and LZO.
+
+--- a/fs/ubifs/Kconfig
++++ b/fs/ubifs/Kconfig
+@@ -98,4 +98,17 @@
+ 	  sha256, these are not selected automatically since there are many
+ 	  different options.
+ 
++config UBIFS_FS_YEALINK
++	bool "Volumes ciphered by Yealink's firmware"
++	select CRYPTO_LIB_AES
++	help
++	  Mount the UBIFS volumes that the firmware of Yealink's phones formats
++	  since version 96.86.0.5.  What this kernel writes to such a volume is
++	  readable for that firmware.  The keys are the same in every phone, so
++	  the cipher gives no protection.  New volumes are plain UBIFS of
++	  version 4 with LZO, since that firmware supports neither version 5 nor
++	  zstd.
++
++	  If unsure, say N.
++
+ endif # UBIFS_FS
+--- a/fs/ubifs/Makefile
++++ b/fs/ubifs/Makefile
+@@ -9,3 +9,4 @@
+ ubifs-$(CONFIG_FS_ENCRYPTION) += crypto.o
+ ubifs-$(CONFIG_UBIFS_FS_XATTR) += xattr.o
+ ubifs-$(CONFIG_UBIFS_FS_AUTHENTICATION) += auth.o
++ubifs-$(CONFIG_UBIFS_FS_YEALINK) += yealink.o
+--- a/fs/ubifs/io.c
++++ b/fs/ubifs/io.c
+@@ -1048,6 +1048,7 @@
+ 			return err;
+ 	}
+ 
++	ubifs_yealink_decrypt(c, buf, len, lnum);
+ 	if (type != ch->node_type) {
+ 		ubifs_err(c, "bad node type (%d but expected %d)",
+ 			  ch->node_type, type);
+@@ -1104,6 +1105,7 @@
+ 	if (err && err != -EBADMSG)
+ 		return err;
+ 
++	ubifs_yealink_decrypt(c, buf, len, lnum);
+ 	if (type != ch->node_type) {
+ 		ubifs_errc(c, "bad node type (%d but expected %d)",
+ 			   ch->node_type, type);
+--- a/fs/ubifs/sb.c
++++ b/fs/ubifs/sb.c
+@@ -53,7 +53,9 @@
+ 
+ static int get_default_compressor(struct ubifs_info *c)
+ {
+-	if (ubifs_compr_present(c, UBIFS_COMPR_ZSTD))
++	/* Yealink's kernel does not mount volumes that default to zstd */
++	if (!IS_ENABLED(CONFIG_UBIFS_FS_YEALINK) &&
++	    ubifs_compr_present(c, UBIFS_COMPR_ZSTD))
+ 		return UBIFS_COMPR_ZSTD;
+ 
+ 	if (ubifs_compr_present(c, UBIFS_COMPR_LZO))
+@@ -527,8 +529,10 @@
+ 	if (!sup)
+ 		return ERR_PTR(-ENOMEM);
+ 
+-	err = ubifs_read_node(c, sup, UBIFS_SB_NODE, UBIFS_SB_NODE_SZ,
+-			      UBIFS_SB_LNUM, 0);
++	err = ubifs_yealink_probe(c);
++	if (!err)
++		err = ubifs_read_node(c, sup, UBIFS_SB_NODE, UBIFS_SB_NODE_SZ,
++				      UBIFS_SB_LNUM, 0);
+ 	if (err) {
+ 		kfree(sup);
+ 		return ERR_PTR(err);
+@@ -622,7 +626,10 @@
+ 	if (err)
+ 		return err;
+ 
+-	return ubifs_leb_change(c, UBIFS_SB_LNUM, sup, len);
++	ubifs_yealink_encrypt_sb(c, sup);
++	err = ubifs_leb_change(c, UBIFS_SB_LNUM, sup, len);
++	ubifs_yealink_decrypt(c, sup, len, UBIFS_SB_LNUM);
++	return err;
+ }
+ 
+ /**
+--- a/fs/ubifs/scan.c
++++ b/fs/ubifs/scan.c
+@@ -60,6 +60,7 @@
+ 	struct ubifs_ch *ch = buf;
+ 	uint32_t magic;
+ 
++	ubifs_yealink_decrypt(c, buf, len, lnum);
+ 	magic = le32_to_cpu(ch->magic);
+ 
+ 	if (magic == 0xFFFFFFFF) {
+--- a/fs/ubifs/super.c
++++ b/fs/ubifs/super.c
+@@ -41,7 +41,9 @@
+ 	.get = param_get_int,
+ };
+ 
+-int ubifs_default_version = UBIFS_FORMAT_VERSION;
++/* Yealink's kernel mounts volumes of version 5 for reading only */
++int ubifs_default_version = IS_ENABLED(CONFIG_UBIFS_FS_YEALINK) ?
++	4 : UBIFS_FORMAT_VERSION;
+ module_param_cb(default_version, &ubifs_default_version_ops, &ubifs_default_version, 0600);
+ 
+ /*
+--- a/fs/ubifs/tnc.c
++++ b/fs/ubifs/tnc.c
+@@ -494,6 +494,7 @@
+ 		return err;
+ 	}
+ 
++	ubifs_yealink_decrypt(c, buf, len, lnum);
+ 	if (le32_to_cpu(ch->magic) != UBIFS_NODE_MAGIC)
+ 		return 0;
+ 
+@@ -1730,6 +1731,7 @@
+ 	struct ubifs_ch *ch = buf;
+ 	int err, len;
+ 
++	ubifs_yealink_decrypt(c, buf, zbr->len, zbr->lnum);
+ 	if (ch->node_type != UBIFS_DATA_NODE) {
+ 		ubifs_err(c, "bad node type (%d but expected %d)",
+ 			  ch->node_type, UBIFS_DATA_NODE);
+--- a/fs/ubifs/ubifs.h
++++ b/fs/ubifs/ubifs.h
+@@ -29,6 +29,7 @@
+ #include <linux/random.h>
+ #include <linux/sysfs.h>
+ #include <linux/completion.h>
++#include <crypto/aes.h>
+ #include <crypto/hash_info.h>
+ #include <crypto/hash.h>
+ #include <crypto/utils.h>
+@@ -1053,6 +1054,8 @@
+  * @assert_action: action to take when a ubifs_assert() fails
+  * @authenticated: flag indigating the FS is mounted in authenticated mode
+  * @superblock_need_write: superblock node needs to be written
++ * @yealink: volume is ciphered by Yealink's firmware
++ * @yealink_key: key of that cipher
+  *
+  * @tnc_mutex: protects the Tree Node Cache (TNC), @zroot, @cnext, @enext, and
+  *             @calc_idx_sz
+@@ -1316,6 +1319,10 @@
+ 	unsigned int assert_action:2;
+ 	unsigned int authenticated:1;
+ 	unsigned int superblock_need_write:1;
++#ifdef CONFIG_UBIFS_FS_YEALINK
++	unsigned int yealink:1;
++	struct aes_key yealink_key;
++#endif
+ 
+ 	struct mutex tnc_mutex;
+ 	struct ubifs_zbranch zroot;
+@@ -2143,6 +2150,24 @@
+ 
+ extern const struct fscrypt_operations ubifs_crypt_operations;
+ 
++/* yealink.c */
++#ifdef CONFIG_UBIFS_FS_YEALINK
++int ubifs_yealink_probe(struct ubifs_info *c);
++void ubifs_yealink_decrypt(const struct ubifs_info *c, void *buf, int len,
++			   int lnum);
++void ubifs_yealink_encrypt_sb(const struct ubifs_info *c,
++			      struct ubifs_sb_node *sup);
++#else
++static inline int ubifs_yealink_probe(struct ubifs_info *c)
++{
++	return 0;
++}
++static inline void ubifs_yealink_decrypt(const struct ubifs_info *c, void *buf,
++					 int len, int lnum) {}
++static inline void ubifs_yealink_encrypt_sb(const struct ubifs_info *c,
++					    struct ubifs_sb_node *sup) {}
++#endif
++
+ /* Normal UBIFS messages */
+ __printf(2, 3)
+ void ubifs_msg(const struct ubifs_info *c, const char *fmt, ...);
+--- /dev/null
++++ b/fs/ubifs/yealink.c
+@@ -0,0 +1,137 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * The ciphered UBIFS of Yealink's firmware, 96.86.0.5 and later.
++ *
++ * Another magic marks a ciphered node.  The superblock is ciphered after the
++ * magic, and inode, data, and directory entry nodes after their fixed part.
++ * AES-256-ECB covers the whole blocks of that range, and a byte stream the
++ * rest.  The CRC is that of the plain node.
++ *
++ * Yealink's kernel ciphers the first node of each write only, so that kernel
++ * reads plain nodes in a ciphered volume.  This code ciphers the superblock
++ * alone, which tells that kernel to expect ciphered nodes.
++ */
++
++#include <linux/crc32.h>
++#include "ubifs.h"
++
++#define YEALINK_NODE_MAGIC 0x05902638
++
++/* Not specific to a phone */
++static const u8 yealink_key[AES_KEYSIZE_256] = {
++	0xce, 0x1b, 0x6b, 0x9f, 0xad, 0xc5, 0x63, 0x18,
++	0x2f, 0x9b, 0x36, 0xe3, 0xb6, 0x15, 0xf1, 0xa7,
++	0x0a, 0x04, 0xc2, 0xf6, 0x34, 0xf5, 0x17, 0x89,
++	0x0a, 0x3c, 0x67, 0x08, 0x98, 0xff, 0x14, 0x09,
++};
++
++static void yealink_crypt(const struct ubifs_info *c, u8 *p, int len,
++			  bool encrypt)
++{
++	u16 r = 0xb5e2;
++
++	for (; len >= AES_BLOCK_SIZE; len -= AES_BLOCK_SIZE) {
++		if (encrypt)
++			aes_encrypt(&c->yealink_key, p, p);
++		else
++			aes_decrypt(&c->yealink_key, p, p);
++		p += AES_BLOCK_SIZE;
++	}
++	for (; len > 0; len--, p++) {
++		u8 in = *p;
++
++		*p ^= r >> 8;
++		r = (r + (encrypt ? *p : in)) * 0x54b7U - 0x235f;
++	}
++}
++
++/**
++ * ubifs_yealink_probe - find out whether the volume is ciphered.
++ * @c: UBIFS file-system description object
++ *
++ * Returns zero in case of success, and a negative error code otherwise.
++ */
++int ubifs_yealink_probe(struct ubifs_info *c)
++{
++	__le32 magic;
++	int err;
++
++	err = ubifs_leb_read(c, UBIFS_SB_LNUM, &magic, 0, sizeof(magic), 0);
++	if (err && err != -EBADMSG)
++		return err;
++
++	c->yealink = magic == cpu_to_le32(YEALINK_NODE_MAGIC);
++	if (!c->yealink)
++		return 0;
++
++	ubifs_msg(c, "volume ciphered by Yealink's firmware");
++	return aes_preparekey(&c->yealink_key, yealink_key,
++			      sizeof(yealink_key));
++}
++
++/**
++ * ubifs_yealink_decrypt - make a node plain, if ciphered.
++ * @c: UBIFS file-system description object
++ * @buf: the node
++ * @len: length of @buf
++ * @lnum: LEB that the node was read from
++ *
++ * A damaged node keeps the ciphered bytes, since recovery looks for the empty
++ * space after a node that was not written completely.  The CRC of such a node
++ * is wrong.
++ */
++void ubifs_yealink_decrypt(const struct ubifs_info *c, void *buf, int len,
++			   int lnum)
++{
++	struct ubifs_ch *ch = buf;
++	int clear, node_len;
++
++	if (!c->yealink || len < UBIFS_CH_SZ ||
++	    ch->magic != cpu_to_le32(YEALINK_NODE_MAGIC))
++		return;
++
++	ch->magic = cpu_to_le32(UBIFS_NODE_MAGIC);
++	if (lnum == UBIFS_SB_LNUM) {
++		clear = sizeof(ch->magic);
++		node_len = UBIFS_SB_NODE_SZ;
++	} else {
++		switch (ch->node_type) {
++		case UBIFS_INO_NODE:
++			clear = UBIFS_INO_NODE_SZ;
++			break;
++		case UBIFS_DATA_NODE:
++			clear = UBIFS_DATA_NODE_SZ;
++			break;
++		case UBIFS_DENT_NODE:
++			clear = UBIFS_DENT_NODE_SZ;
++			break;
++		default:
++			return;
++		}
++		node_len = le32_to_cpu(ch->len);
++	}
++	if (node_len <= clear || node_len > len)
++		return;
++
++	yealink_crypt(c, buf + clear, node_len - clear, false);
++	if (crc32(UBIFS_CRC32_INIT, buf + 8, node_len - 8) !=
++	    le32_to_cpu(ch->crc))
++		yealink_crypt(c, buf + clear, node_len - clear, true);
++}
++
++/**
++ * ubifs_yealink_encrypt_sb - cipher the superblock of a ciphered volume.
++ * @c: UBIFS file-system description object
++ * @sup: the plain superblock node, complete with the CRC
++ */
++void ubifs_yealink_encrypt_sb(const struct ubifs_info *c,
++			      struct ubifs_sb_node *sup)
++{
++	const int clear = sizeof(sup->ch.magic);
++
++	if (!c->yealink)
++		return;
++
++	yealink_crypt(c, (void *)sup + clear, UBIFS_SB_NODE_SZ - clear, true);
++	sup->ch.magic = cpu_to_le32(YEALINK_NODE_MAGIC);
++}

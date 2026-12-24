@@ -1,0 +1,101 @@
+mtd: spinand: change the flash only while the chip listens
+
+A chip can ignore the bus for milliseconds, e.g., when a transfer on four
+lines leaves the HOLD# pin low.  All reads then return zeros, and a status of
+zeros means success, so lost program and erase operations went unnoticed.
+
+Wait until the write enable latch reads as set, before the data of a page is
+loaded, and again before a program or an erase operation starts.  The status
+can be read at any time, without an effect on the chip's cache.
+
+A chip that stays silent returns -ETIMEDOUT.  With -EIO, UBI would take the
+block as worn out.
+
+--- a/drivers/mtd/nand/spi/core.c
++++ b/drivers/mtd/nand/spi/core.c
+@@ -9,6 +9,7 @@
+ 
+ #define pr_fmt(fmt)	"spi-nand: " fmt
+ 
++#include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/jiffies.h>
+ #include <linux/kernel.h>
+@@ -845,6 +846,38 @@
+ 	return ret;
+ }
+ 
++/*
++ * A chip can ignore the bus for milliseconds, e.g., when a transfer on four
++ * lines leaves HOLD# low.  All reads then return zeros, and a status of zeros
++ * means success, so make sure that the chip listens before each operation that
++ * changes the array.  Without that, the operation must not start.
++ */
++static int spinand_write_enable(struct spinand_device *spinand)
++{
++	u8 status, id[SPINAND_MAX_ID_LEN];
++	int ret, i;
++
++	for (i = 0; i < 100; i++) {
++		if (i > 1)
++			usleep_range(100, 200);
++
++		ret = spinand_read_status(spinand, &status);
++		if (ret || status & STATUS_WEL)
++			return ret;
++
++		ret = spinand_write_enable_op(spinand);
++		if (ret)
++			return ret;
++	}
++
++	/* A chip that answers, but does not show the bit, is fine */
++	ret = spinand_read_id_op(spinand, 0, 0, id);
++	if (ret)
++		return ret;
++
++	return memchr_inv(id, 0, sizeof(id)) ? 0 : -ETIMEDOUT;
++}
++
+ static int __spinand_write_page(struct spinand_device *spinand,
+ 				const struct nand_page_io_req *req)
+ {
+@@ -856,7 +889,7 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = spinand_write_enable_op(spinand);
++	ret = spinand_write_enable(spinand);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -864,6 +897,10 @@
+ 	if (ret)
+ 		return ret;
+ 
++	ret = spinand_write_enable(spinand);
++	if (ret)
++		return ret;
++
+ 	ret = spinand_program_op(spinand, req);
+ 	if (ret)
+ 		return ret;
+@@ -1293,7 +1330,7 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = spinand_write_enable_op(spinand);
++	ret = spinand_write_enable(spinand);
+ 	if (ret)
+ 		return ret;
+ 
+--- a/include/linux/mtd/spinand.h
++++ b/include/linux/mtd/spinand.h
+@@ -328,6 +328,7 @@
+ /* status register */
+ #define REG_STATUS		0xc0
+ #define STATUS_BUSY		BIT(0)
++#define STATUS_WEL		BIT(1)
+ #define STATUS_ERASE_FAILED	BIT(2)
+ #define STATUS_PROG_FAILED	BIT(3)
+ #define STATUS_ECC_MASK		GENMASK(5, 4)
