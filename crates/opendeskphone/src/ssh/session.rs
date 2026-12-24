@@ -21,8 +21,8 @@ use crate::mainrole::Context;
 /// The only login name.  The phone has one user.
 pub const USER: &str = "root";
 
-/// After the process exits, how long output from lingering background
-/// children is still relayed.
+/// After the process exits, how long a pause in the output ends the session
+/// while background children still hold the pipes open.
 const LINGER: Duration = Duration::from_millis(300);
 
 enum Control {
@@ -238,6 +238,9 @@ async fn run_pty(
                         client_gone = true;
                         break;
                     }
+                    if exit.is_some() {
+                        linger.as_mut().reset(tokio::time::Instant::now() + LINGER);
+                    }
                 }
             },
             msg = channel.wait() => match msg {
@@ -304,6 +307,9 @@ async fn run_piped(
                         client_gone = true;
                         break;
                     }
+                    if exit.is_some() {
+                        linger.as_mut().reset(tokio::time::Instant::now() + LINGER);
+                    }
                 }
             },
             r = stderr.read(&mut err_buf), if !err_done => match r {
@@ -312,6 +318,9 @@ async fn run_piped(
                     if channel.extended_data(1, &err_buf[..n]).await.is_err() {
                         client_gone = true;
                         break;
+                    }
+                    if exit.is_some() {
+                        linger.as_mut().reset(tokio::time::Instant::now() + LINGER);
                     }
                 }
             },
