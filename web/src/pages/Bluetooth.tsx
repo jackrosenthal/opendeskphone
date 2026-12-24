@@ -105,7 +105,7 @@ export function Bluetooth() {
     return (
       <>
         {header}
-        <Empty>Not supported on this model.</Empty>
+        <Empty>The phone has no Bluetooth controller.</Empty>
       </>
     );
   }

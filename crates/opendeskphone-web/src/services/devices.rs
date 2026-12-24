@@ -13,9 +13,9 @@ fn bluetooth_snapshot(app: &App) -> pb::BluetoothSnapshot {
     convert::bluetooth(&app.store.get::<st::Bluetooth>())
 }
 
-/// Refuses on a model without Bluetooth, where no subsystem would answer.
+/// Refuses on a model that can't have Bluetooth, where no subsystem would answer.
 fn bluetooth_model(ctx: &Ctx) -> Result<(), ConnectError> {
-    if ctx.app.store.model().bluetooth() {
+    if ctx.app.store.model().any_bluetooth() {
         Ok(())
     } else {
         Err(ConnectError::new(

@@ -522,6 +522,17 @@ async fn bluetooth() {
 }
 
 #[tokio::test]
+async fn bluetooth_follows_the_dongle() {
+    let p = phone(Model::T54).await;
+    let l = login(p.addr).await;
+    for present in [true, false] {
+        p.store.update::<st::Bluetooth, _>(|b| b.present = present);
+        let (_, v) = call(&p, &l, "StatusService/GetStatus", json!({})).await;
+        assert_eq!(v["status"]["system"].get("hasBluetooth").is_some(), present);
+    }
+}
+
+#[tokio::test]
 async fn no_bluetooth_on_other_models() {
     let p = phone(Model::D60).await;
     let l = login(p.addr).await;

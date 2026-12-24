@@ -19,6 +19,7 @@ use crate::hfp::{self, Action, CallState, Dialect, Gateway};
 use crate::mgmt::{self, MgmtEvent, op};
 use crate::sdp::{self, Record};
 use crate::store::Store;
+use crate::voice::VoiceSocket;
 use crate::{Addr, sock};
 
 /// Local RFCOMM channels of the two gateway services.
@@ -53,12 +54,15 @@ pub const SCO_PCM_PARAMS_D80: [u8; 5] = [0, 2, 0, 0, 0];
 // CVSD, or for wide-band speech mSBC.
 /// `Enable_WBS`: on with codec 2 (mSBC), or off.
 const HCI_ENABLE_WBS: u16 = 0xfc7e;
-/// `Write_I2SPCM_Interface_Param`: PCM (0), the controller's clock role,
+/// `Write_I2SPCM_Interface_Param`: PCM (0) or I2S (1), the controller's clock role,
 /// the sample rate (0 is 8 kHz, 1 is 16 kHz), and the clock rate.
 const HCI_WRITE_I2SPCM_INTERFACE_PARAM: u16 = 0xfc6d;
 /// `Write_PCM_Data_Format_Param`, with the stock firmware's five bytes.
 const HCI_WRITE_PCM_DATA_FORMAT_PARAM: u16 = 0xfc1e;
 const PCM_DATA_FORMAT: [u8; 5] = [0, 0, 3, 0, 0];
+
+/// Broadcom, and Cypress, which took over Broadcom's Bluetooth chips.
+const BROADCOM: [u16; 2] = [0x000f, 0x0131];
 
 /// How long a service query and an outgoing connection may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -73,15 +77,19 @@ pub struct Config {
     /// 2.1).  `None` asks through [`Event::PinRequest`].
     pub default_pin: Option<String>,
     /// How the controller's PCM pins carry voice (`Write_SCO_PCM_Int_Param`):
-    /// [`SCO_PCM_PARAMS_D65`] or [`SCO_PCM_PARAMS_D80`].  `None` for a
-    /// controller that is not Broadcom's (the VVX 600's, from TI), which is
+    /// [`SCO_PCM_PARAMS_D65`] or [`SCO_PCM_PARAMS_D80`].  With `None`, a
+    /// Broadcom controller carries voice over I2S as clock master (the
+    /// T5x's BCM43013), and another maker's (the VVX 600's, from TI) is
     /// sent no vendor command.
     pub sco_pcm_params: Option<[u8; 5]>,
-    /// The phone's Bluetooth voice path can be wide-band (the D80's, whose
-    /// voice processor takes either rate from the controller): codecs are
+    /// The phone's Bluetooth voice path can be wide-band (the D80's and the
+    /// T5x's, which take either rate from the controller): codecs are
     /// negotiated with a headset that negotiates them, and the controller
-    /// is switched between the two before each voice connection.
+    /// is switched between the two before each voice connection.  A USB
+    /// dongle's path always can.
     pub wideband: bool,
+    /// The address for a controller that has none stored.
+    pub address: Option<Addr>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,9 +172,11 @@ pub enum Event {
     },
     /// Voice is flowing on the controller's PCM pins (on the D65, to the
     /// ALSA card [`crate::ALSA_CARD`]): narrow-band at 8 kHz, or with
-    /// `wideband` at 16 kHz.
+    /// `wideband` at 16 kHz.  With `socket`, the controller has no such
+    /// pins, and a [`crate::VoiceStream`] carries the voice.
     AudioOpened {
         wideband: bool,
+        socket: Option<VoiceSocket>,
     },
     AudioClosed,
     Answer,
@@ -197,10 +207,7 @@ impl Bluetooth {
         let (wake_rx, wake_tx) = pipe()?;
         let (tx, rx) = mpsc::channel();
         let store = Store::open(&config.store_dir);
-        let records = vec![
-            Record::handsfree_ag(HFP_CHANNEL, config.wideband),
-            Record::headset_ag(HSP_CHANNEL),
-        ];
+        let records = records(config.wideband);
         let mut service = Service {
             config,
             events: Box::new(events),
@@ -210,6 +217,8 @@ impl Bluetooth {
             store,
             index: None,
             address: Addr::ANY,
+            manufacturer: 0,
+            over_hci: false,
             powered: false,
             listeners: None,
             sdp_clients: Vec::new(),
@@ -282,6 +291,9 @@ struct Link {
 
 struct Voice {
     fd: OwnedFd,
+    /// The connection has been reported with a [`VoiceSocket`], whose
+    /// owner reads the voice.
+    shared: bool,
     connecting: bool,
     /// Wide-band speech (mSBC).
     wideband: bool,
@@ -296,6 +308,9 @@ struct Service {
     store: Store,
     index: Option<u16>,
     address: Addr,
+    manufacturer: u16,
+    /// The controller takes and gives voice over HCI, not on audio pins.
+    over_hci: bool,
     powered: bool,
     listeners: Option<Listeners>,
     sdp_clients: Vec<OwnedFd>,
@@ -324,6 +339,38 @@ enum Source {
     Voice,
 }
 
+/// The D80's commands before a voice connection.
+fn pcm_voice_setup(pcm: [u8; 5], wideband: bool) -> Vec<(u16, Vec<u8>)> {
+    let wbs = if wideband { [1, 2, 0] } else { [0, 1, 0] };
+    vec![
+        (HCI_ENABLE_WBS, wbs.into()),
+        (
+            HCI_WRITE_I2SPCM_INTERFACE_PARAM,
+            vec![0, pcm[4], u8::from(wideband), pcm[1]],
+        ),
+        (HCI_WRITE_SCO_PCM_INT_PARAM, pcm.into()),
+        (HCI_WRITE_PCM_DATA_FORMAT_PARAM, PCM_DATA_FORMAT.into()),
+    ]
+}
+
+/// The T5x's commands before a voice connection, for a controller that is
+/// the clock master of its I2S port: 512 kHz for 16 kHz audio, or 256 kHz
+/// for 8 kHz.
+fn i2s_voice_setup(wideband: bool) -> Vec<(u16, Vec<u8>)> {
+    let clock = if wideband { 2 } else { 1 };
+    vec![
+        (
+            HCI_ENABLE_WBS,
+            if wideband { vec![1, 2, 0] } else { vec![0] },
+        ),
+        (
+            HCI_WRITE_I2SPCM_INTERFACE_PARAM,
+            vec![1, 1, u8::from(wideband), clock],
+        ),
+        (HCI_WRITE_SCO_PCM_INT_PARAM, vec![0, clock, 0, 1, 1]),
+    ]
+}
+
 impl Service {
     fn emit(&mut self, event: Event) {
         (self.events)(event);
@@ -337,6 +384,7 @@ impl Service {
 
     fn run(&mut self) {
         self.mgmt_send(mgmt::command(op::READ_INDEX_LIST, mgmt::INDEX_NONE, &[]));
+        self.find_unconfigured();
         loop {
             let mut fds: Vec<libc::pollfd> = Vec::new();
             let mut sources: Vec<Source> = Vec::new();
@@ -373,7 +421,8 @@ impl Service {
                 add(l.fd.as_raw_fd(), in_or_out(l.connecting), Source::Link);
             }
             if let Some(v) = &self.voice {
-                add(v.fd.as_raw_fd(), in_or_out(v.connecting), Source::Voice);
+                let events = if v.shared { 0 } else { in_or_out(v.connecting) };
+                add(v.fd.as_raw_fd(), events, Source::Voice);
             }
 
             let now = Instant::now();
@@ -597,6 +646,17 @@ impl Service {
         });
     }
 
+    /// Looks for a controller without an address, if there is one to give.
+    fn find_unconfigured(&mut self) {
+        if self.config.address.is_some() {
+            self.mgmt_send(mgmt::command(
+                op::READ_UNCONF_INDEX_LIST,
+                mgmt::INDEX_NONE,
+                &[],
+            ));
+        }
+    }
+
     fn mgmt_event(&mut self, index: u16, event: MgmtEvent) {
         match event {
             MgmtEvent::IndexAdded if self.index.is_none() => {
@@ -626,6 +686,19 @@ impl Service {
                     self.mgmt_send(mgmt::command(op::READ_INFO, first, &[]));
                 }
             }
+            MgmtEvent::UnconfiguredIndexAdded => self.find_unconfigured(),
+            // With an address, the controller comes back as `IndexAdded`.
+            MgmtEvent::Complete {
+                opcode: op::READ_UNCONF_INDEX_LIST,
+                status: 0,
+                params,
+            } => {
+                if let Some(address) = self.config.address {
+                    for index in mgmt::parse_index_list(&params).unwrap_or_default() {
+                        self.mgmt_send(mgmt::command(op::SET_PUBLIC_ADDRESS, index, &address.0));
+                    }
+                }
+            }
             MgmtEvent::Complete {
                 opcode: op::READ_INFO,
                 status: 0,
@@ -633,6 +706,9 @@ impl Service {
             } => {
                 if let Some(info) = mgmt::parse_info(&params) {
                     self.address = info.addr;
+                    self.manufacturer = info.manufacturer;
+                    self.over_hci = is_usb(index);
+                    self.records = records(self.wideband());
                     self.powered = false;
                     let powered = info.current_settings & mgmt::SETTING_POWERED != 0;
                     self.emit(Event::Adapter {
@@ -891,7 +967,7 @@ impl Service {
             Profile::HandsFree => Dialect::HandsFree,
             Profile::Headset => Dialect::Headset,
         };
-        let mut gateway = Gateway::new(dialect).with_wideband(self.config.wideband);
+        let mut gateway = Gateway::new(dialect).with_wideband(self.wideband());
         gateway.set_call_state(Instant::now(), self.call_state.clone());
         self.link = Some(Link {
             addr,
@@ -1020,6 +1096,10 @@ impl Service {
         }
     }
 
+    fn wideband(&self) -> bool {
+        self.config.wideband || self.over_hci
+    }
+
     // ---- voice ---------------------------------------------------------------
 
     fn set_audio(&mut self, on: bool) {
@@ -1046,29 +1126,20 @@ impl Service {
     }
 
     /// Sets the controller up for the voice connection's codec, as the
-    /// stock D80 firmware does.  Only where voice can be wide-band: a
-    /// controller that never leaves narrow-band keeps what it was given
-    /// when it was powered.
+    /// phone's stock firmware does.
     fn prepare_controller(&self, wideband: bool) {
-        let (Some(index), true, Some(pcm)) =
-            (self.index, self.config.wideband, self.config.sco_pcm_params)
-        else {
+        let Some(index) = self.index.filter(|_| !self.over_hci) else {
             return;
         };
-        let commands: [(u16, &[u8]); 4] = [
-            (
-                HCI_ENABLE_WBS,
-                if wideband { &[1, 2, 0] } else { &[0, 1, 0] },
-            ),
-            (
-                HCI_WRITE_I2SPCM_INTERFACE_PARAM,
-                &[0, pcm[4], u8::from(wideband), pcm[1]],
-            ),
-            (HCI_WRITE_SCO_PCM_INT_PARAM, &pcm),
-            (HCI_WRITE_PCM_DATA_FORMAT_PARAM, &PCM_DATA_FORMAT),
-        ];
+        let commands = match self.config.sco_pcm_params {
+            // A controller that never leaves narrow-band keeps what it was
+            // given when it was powered.
+            Some(pcm) if self.config.wideband => pcm_voice_setup(pcm, wideband),
+            None if BROADCOM.contains(&self.manufacturer) => i2s_voice_setup(wideband),
+            _ => return,
+        };
         for (opcode, params) in commands {
-            if let Err(e) = sock::send_hci_command(index, opcode, params) {
+            if let Err(e) = sock::send_hci_command(index, opcode, &params) {
                 warn!(
                     "setting the controller up for {} voice ({opcode:#06x}): {e}",
                     if wideband { "wide-band" } else { "narrow-band" }
@@ -1087,10 +1158,18 @@ impl Service {
         let Some(l) = &self.link else { return };
         let addr = l.addr;
         self.prepare_controller(wideband);
-        match sock::sco_connect(addr, wideband) {
+        // The D80's controller is told by vendor command.
+        let i2s = !self.over_hci && self.config.sco_pcm_params.is_none();
+        let transparent = wideband.then_some(if i2s {
+            sock::Transparent::Linear
+        } else {
+            sock::Transparent::Coded
+        });
+        match sock::sco_connect(addr, transparent) {
             Ok(fd) => {
                 self.voice = Some(Voice {
                     fd,
+                    shared: false,
                     connecting: true,
                     wideband,
                 })
@@ -1128,14 +1207,35 @@ impl Service {
                 self.prepare_controller(false);
                 self.voice = Some(Voice {
                     fd,
+                    shared: false,
                     connecting: false,
                     wideband: false,
                 });
-                self.emit(Event::AudioOpened { wideband: false });
+                self.voice_opened();
             }
             Ok(_) => {}
             Err(e) => debug!("voice accept: {e}"),
         }
+    }
+
+    fn voice_opened(&mut self) {
+        let Some(v) = &mut self.voice else { return };
+        let wideband = v.wideband;
+        let socket = if self.over_hci {
+            match v.fd.try_clone() {
+                Ok(fd) => Some(VoiceSocket::new(fd)),
+                Err(e) => {
+                    warn!("voice connection: {e}");
+                    self.voice = None;
+                    self.emit(Event::AudioClosed);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        v.shared = socket.is_some();
+        self.emit(Event::AudioOpened { wideband, socket });
     }
 
     fn voice_ready(&mut self) {
@@ -1145,8 +1245,7 @@ impl Service {
             match sock::take_error(fd) {
                 Ok(()) => {
                     v.connecting = false;
-                    let wideband = v.wideband;
-                    self.emit(Event::AudioOpened { wideband });
+                    self.voice_opened();
                 }
                 Err(e) => {
                     info!("voice connection: {e}");
@@ -1155,6 +1254,10 @@ impl Service {
                     self.voice_failed(wideband);
                 }
             }
+            return;
+        }
+        if v.shared {
+            self.close_voice();
             return;
         }
         // Voice travels on the controller's PCM pins, so nothing useful
@@ -1169,12 +1272,27 @@ impl Service {
     fn close_voice(&mut self) {
         if let Some(v) = self.voice.take() {
             let was_open = !v.connecting;
+            if v.shared {
+                sock::shut_down(v.fd.as_raw_fd());
+            }
             drop(v);
             if was_open {
                 self.emit(Event::AudioClosed);
             }
         }
     }
+}
+
+fn records(wideband: bool) -> Vec<Record> {
+    vec![
+        Record::handsfree_ag(HFP_CHANNEL, wideband),
+        Record::headset_ag(HSP_CHANNEL),
+    ]
+}
+
+fn is_usb(index: u16) -> bool {
+    std::fs::read_link(format!("/sys/class/bluetooth/hci{index}/device/subsystem"))
+        .is_ok_and(|bus| bus.ends_with("usb"))
 }
 
 fn open_listeners() -> io::Result<Listeners> {

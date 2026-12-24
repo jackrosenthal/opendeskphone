@@ -43,7 +43,7 @@ pub(crate) fn main_menu() -> Box<dyn Screen> {
             )
             .icon("info"),
         ];
-        if cx.st.system.model.bluetooth() {
+        if cx.st.bluetooth.offered(cx.st.system.model) {
             v.insert(
                 5,
                 Item::new(tr::BLUETOOTH, |_| Nav::Push(bluetooth::screen())).icon("headset"),

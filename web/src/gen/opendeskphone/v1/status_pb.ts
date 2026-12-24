@@ -101,7 +101,7 @@ export type SystemInfo = Message<"opendeskphone.v1.SystemInfo"> & {
   userAgent: string;
 
   /**
-   * The model has a Bluetooth controller.
+   * Bluetooth is built in, or a Bluetooth dongle is plugged in.
    *
    * @generated from field: bool has_bluetooth = 16;
    */

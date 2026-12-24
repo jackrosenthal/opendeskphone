@@ -6,6 +6,7 @@
 use std::io;
 use std::mem::size_of;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::time::Duration;
 
 use crate::Addr;
 
@@ -163,6 +164,27 @@ pub fn read(fd: RawFd, buf: &mut [u8]) -> io::Result<Option<usize>> {
     Ok(Some(n as usize))
 }
 
+/// Wait until there is something to read, the peer is gone, or `timeout` is
+/// over.
+pub fn wait_readable(fd: RawFd, timeout: Duration) -> io::Result<()> {
+    let mut poll = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: `poll` is one valid entry.
+    match cvt(unsafe { libc::poll(&mut poll, 1, timeout.as_millis() as libc::c_int + 1) }) {
+        Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// End a connection that other descriptors hold too.
+pub fn shut_down(fd: RawFd) {
+    // SAFETY: plain shutdown(2).
+    unsafe { libc::shutdown(fd, libc::SHUT_RDWR) };
+}
+
 /// Write all of `data`.  The sockets here carry a few short packets, so a
 /// full buffer is treated as an error instead of being queued.
 pub fn write(fd: RawFd, data: &[u8]) -> io::Result<()> {
@@ -286,24 +308,31 @@ pub fn sco_listen() -> io::Result<OwnedFd> {
 }
 
 /// The socket option that sets a voice connection's air coding
-/// (`BT_VOICE`), and its value for data the controller passes as it is
-/// (`BT_VOICE_TRANSPARENT`): what wide-band speech takes.
+/// (`BT_VOICE`).
 const BT_VOICE: libc::c_int = 11;
-const BT_VOICE_TRANSPARENT: u16 = 0x0003;
+/// Voice settings for wide-band speech, whose air coding is the codec's own
+/// and not the controller's CVSD.
+#[derive(Clone, Copy)]
+#[repr(u16)]
+pub enum Transparent {
+    /// The host's side is coded too.
+    Coded = 0x0003,
+    /// The host's side is 16-bit samples, which the controller codes.
+    Linear = 0x0063,
+}
 
 /// Open a voice (SCO) connection to a device that already has a link.
-/// `transparent` asks for the connection wide-band speech uses, whose air
-/// coding is the codec's own and not the controller's CVSD.
-pub fn sco_connect(addr: Addr, transparent: bool) -> io::Result<OwnedFd> {
+/// `transparent` is for wide-band speech.
+pub fn sco_connect(addr: Addr, transparent: Option<Transparent>) -> io::Result<OwnedFd> {
     let fd = socket(libc::SOCK_SEQPACKET, BTPROTO_SCO)?;
-    if transparent {
+    if let Some(setting) = transparent.map(|t| t as u16) {
         // SAFETY: `struct bt_voice` is one 16-bit setting.
         cvt(unsafe {
             libc::setsockopt(
                 fd.as_raw_fd(),
                 SOL_BLUETOOTH,
                 BT_VOICE,
-                (&BT_VOICE_TRANSPARENT as *const u16).cast(),
+                (&setting as *const u16).cast(),
                 2,
             )
         })?;

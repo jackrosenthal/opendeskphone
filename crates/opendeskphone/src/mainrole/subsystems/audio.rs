@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use log::{error, info, warn};
+use opendeskphone_bt::{VoiceSocket, VoiceStream};
 use opendeskphone_hal::{Audio as HalAudioCard, PcmConfig, PcmDevice};
 use opendeskphone_media::engine::{
     Command as Ec, Engine, EngineOptions, Event as Ee, PayloadCodec, SrtpConfig, StreamConfig,
@@ -644,10 +645,11 @@ impl AudioService {
     /// up the headset path uses the Bluetooth voice device; a headset path
     /// that is open now is reopened on the other device.
     ///
-    /// `wideband`: the link carries wide-band speech (16 kHz), which only
-    /// the D80's can.
-    pub fn bluetooth_voice(&self, up: bool, wideband: bool) {
+    /// `wideband`: the link carries wide-band speech (16 kHz).  `socket`:
+    /// the voice of a USB dongle.
+    pub fn bluetooth_voice(&self, up: bool, wideband: bool, socket: Option<VoiceSocket>) {
         let same = BLUETOOTH_WIDEBAND.swap(wideband, Relaxed) == wideband;
+        *BLUETOOTH_SOCKET.lock().unwrap() = socket;
         if BLUETOOTH_VOICE.swap(up, Relaxed) == up && same {
             return;
         }
@@ -1341,8 +1343,9 @@ struct CardDevice {
     model: opendeskphone_state::Model,
     pcm: Option<Box<dyn opendeskphone_hal::Pcm>>,
     open: Option<MPath>,
-    /// The open device is the Bluetooth headset's, at 8 kHz: this many
-    /// engine samples per Bluetooth sample.
+    /// The open device is the Bluetooth headset's, at 8 kHz, or for
+    /// wide-band speech 16 kHz: this many engine samples per Bluetooth
+    /// sample.
     bluetooth: Option<usize>,
     canceller: Arc<opendeskphone_media::CancellerControl>,
     /// Conversion buffer, and the last sample read (for interpolation).
@@ -1356,6 +1359,41 @@ static BLUETOOTH_VOICE: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// That link carries wide-band speech.
 static BLUETOOTH_WIDEBAND: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// That link is a USB dongle's, whose voice comes over this socket and not
+/// through a sound card.
+static BLUETOOTH_SOCKET: Mutex<Option<VoiceSocket>> = Mutex::new(None);
+
+struct DonglePcm(VoiceStream);
+
+impl opendeskphone_hal::Pcm for DonglePcm {
+    fn config(&self) -> PcmConfig {
+        PcmConfig {
+            period_frames: self.0.rate() / 200,
+            periods: 4,
+            capture: true,
+            playback: true,
+        }
+    }
+
+    fn read(&mut self, buf: &mut [i16]) -> opendeskphone_hal::Result<()> {
+        self.0
+            .read(buf)
+            .map_err(|e| opendeskphone_hal::HalError::io("Bluetooth voice", e))
+    }
+
+    fn write(&mut self, buf: &[i16]) -> opendeskphone_hal::Result<()> {
+        self.0.write(buf);
+        Ok(())
+    }
+
+    fn recover(&mut self) -> opendeskphone_hal::Result<()> {
+        Ok(())
+    }
+
+    fn playback_delay(&mut self) -> opendeskphone_hal::Result<u32> {
+        Ok((self.0.queued_time().as_micros() as u64 * u64::from(self.0.rate()) / 1_000_000) as u32)
+    }
+}
 
 /// 8 kHz samples to the engine's rate (`factor` times as many), by linear
 /// interpolation from the previous sample.
@@ -1415,18 +1453,25 @@ impl AudioDevice for CardDevice {
                 // Fall back to the wired headset jack.
                 Err(e) => warn!("audio: Bluetooth voice path: {e}"),
             }
-        } else if path == MPath::Headset
-            && BLUETOOTH_VOICE.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            let factor = (self.card.rate() / opendeskphone_hal::BLUETOOTH_RATE).max(1) as usize;
+        } else if path == MPath::Headset && BLUETOOTH_VOICE.load(Relaxed) {
+            let wideband = BLUETOOTH_WIDEBAND.load(Relaxed);
+            let rate = opendeskphone_hal::bluetooth_rate(wideband);
+            let socket = BLUETOOTH_SOCKET.lock().unwrap().clone();
             let config = PcmConfig {
-                period_frames: opendeskphone_hal::BLUETOOTH_RATE / 200,
+                period_frames: rate / 200,
                 periods: 4,
                 capture: true,
                 playback: true,
             };
-            match self.card.open_bluetooth(config, false) {
+            let opened = match socket {
+                Some(socket) => VoiceStream::new(socket, wideband)
+                    .map(|stream| Box::new(DonglePcm(stream)) as Box<dyn opendeskphone_hal::Pcm>)
+                    .map_err(|e| opendeskphone_hal::HalError::io("Bluetooth voice", e)),
+                None => self.card.open_bluetooth(config, wideband),
+            };
+            match opened {
                 Ok(pcm) => {
+                    let factor = (self.card.rate() / rate).max(1) as usize;
                     self.pcm = Some(pcm);
                     self.open = Some(path);
                     self.bluetooth = Some(factor);

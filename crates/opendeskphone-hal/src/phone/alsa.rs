@@ -1099,7 +1099,7 @@ impl Audio for AlsaAudio {
                 device.index(),
                 frames,
                 true,
-                crate::BLUETOOTH_RATE,
+                crate::bluetooth_rate(wideband),
                 &config,
             )?;
             pcm.config.period_frames = period;
@@ -1112,7 +1112,7 @@ impl Audio for AlsaAudio {
                 device.index(),
                 frames,
                 false,
-                crate::BLUETOOTH_RATE,
+                crate::bluetooth_rate(wideband),
                 &config,
             )?;
             pcm.config.period_frames = period;

@@ -11,6 +11,8 @@ The D40 thru D70 need a [homemade Wi-Fi adapter](#build-a-wi-fi-adapter), built 
 
 The VVX 250, 350, 401, 411, 450, 500, and 600 take a USB Wi-Fi adapter with a Realtek RTL8821AU, such as the Obihai OBiWiFi5G or the Edimax EW-7811UTC.  Plug the adapter into a USB port of the phone, and **Wi-Fi** shows up under **Settings > Network**.
 
+The T53W, T54W, and T57W have built-in Wi-Fi.  The T53, T53C, T54, and T57 take a Yealink WF40 or WF50 dongle, which works the same way: plug the dongle in, and **Wi-Fi** shows up under **Settings > Network**.
+
 ## Build a Wi-Fi adapter
 
 You'll need:

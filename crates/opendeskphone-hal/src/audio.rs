@@ -145,7 +145,9 @@ pub const fn bluetooth_card(model: Model) -> &'static str {
     }
 }
 /// Sample rate of the Bluetooth voice device.
-pub const BLUETOOTH_RATE: u32 = 8000;
+pub const fn bluetooth_rate(wideband: bool) -> u32 {
+    if wideband { 16_000 } else { 8_000 }
+}
 
 /// The sound card.
 pub trait Audio: Send {
@@ -155,7 +157,8 @@ pub trait Audio: Send {
     /// conflicting device is open.
     fn open(&mut self, device: PcmDevice, config: PcmConfig) -> Result<Box<dyn Pcm>>;
     /// Opens the Bluetooth headset's voice device: the card named
-    /// [`bluetooth_card`] (D65, VVX 600), mono, 16-bit, at [`BLUETOOTH_RATE`].  It
+    /// [`bluetooth_card`] (D65, VVX 600, T5x), mono, 16-bit, at
+    /// [`bluetooth_rate`] (`wideband` on the T5x only).  It
     /// carries the headset's microphone and earpiece while the Bluetooth
     /// voice link is up.  Other models and backends have none.
     ///

@@ -1976,7 +1976,7 @@ pub struct BluetoothPairing {
 /// subsystem).
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Bluetooth {
-    /// This model has Bluetooth and its controller answered.
+    /// The controller, built in or a dongle's, answered.
     pub present: bool,
     /// The controller is on; the phone switches it on once it answers.
     pub powered: bool,
@@ -1996,6 +1996,14 @@ pub struct Bluetooth {
     pub audio_open: bool,
     /// Why the last operation failed; empty when fine.
     pub error: String,
+}
+
+impl Bluetooth {
+    /// Whether to show Bluetooth to the user: always where Bluetooth is
+    /// built in, and otherwise while a dongle is plugged in.
+    pub fn offered(&self, model: crate::Model) -> bool {
+        model.bluetooth() || (model.bluetooth_dongle() && self.present)
+    }
 }
 
 #[cfg(test)]

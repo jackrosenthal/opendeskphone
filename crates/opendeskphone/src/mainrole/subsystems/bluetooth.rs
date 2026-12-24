@@ -1,4 +1,4 @@
-//! Bluetooth headsets on the D65: the phone's side of `opendeskphone_bt`.
+//! Bluetooth headsets: the phone's side of `opendeskphone_bt`.
 //!
 //! `opendeskphone_bt` owns the controller and the headset profiles; this file
 //! connects it to the phone:
@@ -14,7 +14,8 @@
 //! - the commands of the Bluetooth domain (discovery, pairing with the
 //!   user's confirmation, connecting) are passed on.
 //!
-//! Bluetooth is on whenever the phone has a controller.  Paired devices are
+//! Bluetooth is on whenever the phone has a controller, built in or in a
+//! dongle, which can come and go.  Paired devices are
 //! kept by `opendeskphone_bt` in `/nvdata/opendeskphone/bluetooth`.
 
 use std::path::PathBuf;
@@ -139,6 +140,11 @@ impl Service {
                     } else {
                         String::new()
                     };
+                    if !present {
+                        s.found.clear();
+                        s.pairing = None;
+                        s.pairing_with.clear();
+                    }
                     if !powered {
                         s.discovering = false;
                         s.connected.clear();
@@ -233,20 +239,20 @@ impl Service {
                     s.connected.clear();
                     s.audio_open = false;
                 });
-                self.audio.bluetooth_voice(false, false);
+                self.audio.bluetooth_voice(false, false, None);
                 store.update::<Audio, _>(|a| {
                     if a.headset_kind == HeadsetKind::Bluetooth {
                         a.headset_kind = HeadsetKind::Wired;
                     }
                 });
             }
-            BtEvent::AudioOpened { wideband } => {
+            BtEvent::AudioOpened { wideband, socket } => {
                 self.update(|s| s.audio_open = true);
-                self.audio.bluetooth_voice(true, wideband);
+                self.audio.bluetooth_voice(true, wideband, socket);
             }
             BtEvent::AudioClosed => {
                 self.update(|s| s.audio_open = false);
-                self.audio.bluetooth_voice(false, false);
+                self.audio.bluetooth_voice(false, false, None);
             }
             BtEvent::Answer => self.answer(),
             BtEvent::HangUp => self.hang_up(),
@@ -448,7 +454,7 @@ async fn refuse(ctx: Context, why: &'static str) {
 }
 
 pub fn start(ctx: &Context, audio: AudioService) {
-    if !super::super::state_model(ctx.model).bluetooth() {
+    if !super::super::state_model(ctx.model).any_bluetooth() {
         tokio::spawn(refuse(ctx.clone(), "this model has no Bluetooth"));
         return;
     }
@@ -468,13 +474,21 @@ pub fn start(ctx: &Context, audio: AudioService) {
         default_pin: None,
         // The D80's voice goes from the controller to its voice processor,
         // which takes it narrow-band or wide-band; the D65's and the VVX
-        // 600's go to the SoC at 8 kHz.  The VVX 600's controller is TI's.
+        // 600's go to the SoC at 8 kHz, and the T5x's at either rate.  The
+        // VVX 600's controller is TI's, and the T5x's is Qualcomm's,
+        // Broadcom's, or Realtek's.
         sco_pcm_params: match ctx.model {
             crate::model::Model::D80 => Some(opendeskphone_bt::SCO_PCM_PARAMS_D80),
             crate::model::Model::Vvx600 => None,
+            m if m.family() == crate::model::Family::T5x => None,
             _ => Some(opendeskphone_bt::SCO_PCM_PARAMS_D65),
         },
-        wideband: ctx.model == crate::model::Model::D80,
+        wideband: ctx.model == crate::model::Model::D80
+            || ctx.model.family() == crate::model::Family::T5x,
+        address: (ctx.model.family() == crate::model::Family::T5x)
+            .then(crate::model::t5x_bluetooth_address)
+            .and_then(|r| r.inspect_err(|e| warn!("bluetooth: {e}")).ok())
+            .and_then(|address| address.to_string().parse().ok()),
     };
     let bt = match opendeskphone_bt::Bluetooth::spawn(config, move |event| {
         let _ = tx.send(event);

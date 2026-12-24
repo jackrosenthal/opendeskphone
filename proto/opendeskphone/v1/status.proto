@@ -77,7 +77,7 @@ message SystemInfo {
   uint64 unix_time = 13;
   Skin skin = 14;
   string user_agent = 15;
-  // The model has a Bluetooth controller.
+  // Bluetooth is built in, or a Bluetooth dongle is plugged in.
   bool has_bluetooth = 16;
   // The model takes expansion modules.
   bool has_expansion = 17;

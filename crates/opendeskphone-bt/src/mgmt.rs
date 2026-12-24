@@ -36,6 +36,8 @@ pub mod op {
     pub const USER_CONFIRM_NEG_REPLY: u16 = 0x001d;
     pub const START_DISCOVERY: u16 = 0x0023;
     pub const STOP_DISCOVERY: u16 = 0x0024;
+    pub const READ_UNCONF_INDEX_LIST: u16 = 0x0036;
+    pub const SET_PUBLIC_ADDRESS: u16 = 0x0039;
 }
 
 mod ev {
@@ -53,6 +55,7 @@ mod ev {
     pub const AUTH_FAILED: u16 = 0x0011;
     pub const DEVICE_FOUND: u16 = 0x0012;
     pub const DISCOVERING: u16 = 0x0013;
+    pub const UNCONF_INDEX_ADDED: u16 = 0x001d;
 }
 
 /// `current_settings` bit: the controller is powered.
@@ -186,6 +189,8 @@ pub fn stop_discovery(index: u16) -> Vec<u8> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Info {
     pub addr: Addr,
+    /// The Bluetooth SIG's company identifier.
+    pub manufacturer: u16,
     pub current_settings: u32,
     pub name: String,
 }
@@ -201,6 +206,8 @@ pub enum MgmtEvent {
     },
     IndexAdded,
     IndexRemoved,
+    /// A controller that needs an address, among others, before use.
+    UnconfiguredIndexAdded,
     NewSettings(u32),
     NewLinkKey {
         store: bool,
@@ -272,6 +279,7 @@ pub fn parse_event(packet: &[u8]) -> Option<(u16, MgmtEvent)> {
         },
         ev::INDEX_ADDED => MgmtEvent::IndexAdded,
         ev::INDEX_REMOVED => MgmtEvent::IndexRemoved,
+        ev::UNCONF_INDEX_ADDED => MgmtEvent::UnconfiguredIndexAdded,
         ev::NEW_SETTINGS => MgmtEvent::NewSettings(le32(p, 0)?),
         ev::NEW_LINK_KEY => MgmtEvent::NewLinkKey {
             store: *p.first()? != 0,
@@ -329,6 +337,7 @@ pub fn parse_info(params: &[u8]) -> Option<Info> {
     let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
     Some(Info {
         addr: addr_at(params)?,
+        manufacturer: le16(params, 7)?,
         current_settings: le32(params, 13)?,
         name: String::from_utf8_lossy(&name[..end]).into_owned(),
     })
@@ -478,10 +487,12 @@ mod tests {
     fn info_and_index_list() {
         let mut p = vec![0u8; 6 + 1 + 2 + 4 + 4 + 3 + 249 + 11];
         p[..6].copy_from_slice(&[1, 2, 3, 4, 5, 6]);
+        p[7..9].copy_from_slice(&15u16.to_le_bytes());
         p[13..17].copy_from_slice(&1u32.to_le_bytes());
         p[20..23].copy_from_slice(b"D65");
         let info = parse_info(&p).unwrap();
         assert_eq!(info.addr.0, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(info.manufacturer, 15);
         assert_eq!(info.current_settings & SETTING_POWERED, 1);
         assert_eq!(info.name, "D65");
         assert_eq!(parse_index_list(&[2, 0, 0, 0, 1, 0]).unwrap(), [0, 1]);

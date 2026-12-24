@@ -34,6 +34,10 @@ pub fn snapshot<H: Host>(h: &H) -> pb::StatusSnapshot {
         )
     };
     let mut system = convert::system(&s.system, h.uptime_secs());
+    #[cfg(feature = "phone")]
+    {
+        system.has_bluetooth = s.bluetooth.offered(s.system.model);
+    }
     if let Some((total, available)) = h.memory_kib() {
         system.mem_total_kib = total;
         system.mem_available_kib = available;

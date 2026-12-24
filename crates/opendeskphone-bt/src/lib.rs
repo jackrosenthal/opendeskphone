@@ -1,4 +1,4 @@
-//! Bluetooth headsets on the D65.
+//! Bluetooth headsets.
 //!
 //! The phone is the audio gateway of the Hands-Free and Headset profiles,
 //! as the stock firmware's was: a paired headset rings, answers, hangs up,
@@ -16,11 +16,12 @@
 //! - [`store`]: paired devices under `/nvdata/opendeskphone/bluetooth`;
 //! - [`service`]: the thread that owns the sockets and ties these together.
 //!
-//! Voice does not pass through this crate.  The controller's PCM pins go to
-//! the SoC's PCM/TDM interface, which the kernel exposes as the ALSA card
-//! named [`ALSA_CARD`]: one mono S16_LE device at 8 kHz.  While
-//! [`Event::AudioOpened`] holds, that device carries the headset's
-//! microphone and earpiece.
+//! A built-in controller's voice does not pass through this crate.  The
+//! controller's PCM pins go to the SoC's PCM/TDM interface, which the kernel
+//! exposes as the ALSA card named [`ALSA_CARD`]: one S16_LE device at
+//! 8 kHz, or on the T5x also 16 kHz.  While [`Event::AudioOpened`] holds,
+//! that device carries the headset's microphone and earpiece.  A USB
+//! dongle's voice is [`voice`]'s.
 
 pub mod hfp;
 pub mod mgmt;
@@ -28,6 +29,7 @@ pub mod sdp;
 pub mod service;
 pub mod sock;
 pub mod store;
+pub mod voice;
 
 use std::fmt;
 use std::str::FromStr;
@@ -36,6 +38,7 @@ pub use hfp::CallState;
 pub use service::{
     Bluetooth, Command, Config, Event, Profile, SCO_PCM_PARAMS_D65, SCO_PCM_PARAMS_D80,
 };
+pub use voice::{VoiceSocket, VoiceStream};
 
 /// Name of the ALSA card that carries headset audio.
 pub const ALSA_CARD: &str = "Digium Bluetooth";

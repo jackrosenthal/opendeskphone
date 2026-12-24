@@ -92,7 +92,6 @@ pub fn system(s: &st::System, uptime_secs: u64) -> pb::SystemInfo {
         unix_time: st::clock::unix_secs(),
         skin: skin(s.model).into(),
         user_agent: s.model.user_agent(&s.version),
-        has_bluetooth: s.model.bluetooth(),
         has_expansion: s.model.expansion_modules(),
         fxs_lines: match s.model.family() {
             st::Family::Ata => u32::from(s.model.lines()),
