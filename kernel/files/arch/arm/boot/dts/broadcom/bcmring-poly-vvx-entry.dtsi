@@ -107,6 +107,8 @@
 		reg = <0x10>;
 		backlight = <&backlight>;
 		rotation = <180>;
+		/* White is a set bit, which the controller shows dark unless reversed. */
+		sitronix,inverted;
 		sitronix,lcd-bias = <9>;
 		sitronix,regulator-ratio = <5>;
 		sitronix,contrast = <25>;
