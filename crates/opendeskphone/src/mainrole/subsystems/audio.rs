@@ -28,7 +28,7 @@
 //! and do not start it again; so do they for a real ring.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -46,6 +46,7 @@ use opendeskphone_media::{
     AudioDevice, AudioPath as MPath, DtmfMode, GainControl, VpmDsp, VpmDspOptions, VvxDsp,
     VvxDspOptions,
 };
+use opendeskphone_satellite::client::Tunnel;
 use opendeskphone_state::{
     Audio, AudioPath, CallId, Command, CommandError, Domain, DspStatus, HealthStatus, Reply, Store,
     Subsystem, Tone, VOLUME_MAX, VolumeTarget,
@@ -187,6 +188,8 @@ struct Inner {
     /// Sockets reserved by `open` and not yet handed to the engine.
     reserved: HashMap<CallId, Sockets>,
     ports: HashMap<CallId, u16>,
+    /// The media of calls through the satellite tunnel.
+    tunneled: HashMap<CallId, opendeskphone_satellite::client::Media>,
     started: HashMap<CallId, bool>,
     connected: Vec<CallId>,
     /// A multicast page's stream, connected whatever call control says.
@@ -231,7 +234,6 @@ struct Inner {
     /// The engine's current path.
     path: AudioPath,
     next_port: u16,
-    bind_ip: IpAddr,
     dsp_restarts: RestartBudget,
     /// A restart attempt failed: the error to report if the retry is
     /// refused.  A successful manual restart cancels the retry.
@@ -365,6 +367,7 @@ impl AudioService {
                 slots: [None; SLOTS],
                 reserved: HashMap::new(),
                 ports: HashMap::new(),
+                tunneled: HashMap::new(),
                 started: HashMap::new(),
                 connected: Vec::new(),
                 page: None,
@@ -387,7 +390,6 @@ impl AudioService {
                 playbacks: 0,
                 path: AudioPath::None,
                 next_port: RTP_PORT_BASE,
-                bind_ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
                 dsp_restarts: RestartBudget::default(),
                 dsp_retry: None,
                 dsp_reloads: 0,
@@ -457,17 +459,13 @@ impl AudioService {
             .map(|e| e.meters())
     }
 
-    /// The address RTP sockets bind to follows the phone's address.
-    pub fn set_local_ip(&self, ip: IpAddr) {
-        self.inner.lock().unwrap().bind_ip = ip;
-    }
-
     pub fn set_listener(&self, listener: Listener) {
         *self.listener.lock().unwrap() = Some(listener);
     }
 
-    /// Reserve an RTP/RTCP socket pair for a call; returns the RTP port.
-    pub fn open(&self, call: CallId) -> Result<u16, String> {
+    /// Reserve an RTP/RTCP socket pair for a call, which goes through
+    /// `tunnel` if given; returns the RTP port that the other end sends to.
+    pub fn open(&self, call: CallId, tunnel: Option<&Arc<Tunnel>>) -> Result<u16, String> {
         self.end_volume_preview(None);
         let mut inner = self.inner.lock().unwrap();
         if inner.engine.is_none() {
@@ -478,8 +476,12 @@ impl AudioService {
             return Ok(*port);
         }
         let start = inner.next_port;
+        let bind = match tunnel {
+            Some(_) => Ipv4Addr::LOCALHOST,
+            None => Ipv4Addr::UNSPECIFIED,
+        };
         let pair = opendeskphone_media::net::bind_rtp_pair(
-            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            bind.into(),
             (RTP_PORT_BASE, RTP_PORT_BASE + 2000),
             start,
         )
@@ -505,6 +507,15 @@ impl AudioService {
             }
         }
         let port = pair.port();
+        let public = match tunnel {
+            Some(t) => {
+                let media = t.media(port)?;
+                let public = media.port();
+                inner.tunneled.insert(call, media);
+                public
+            }
+            None => port,
+        };
         inner.next_port = if port + 2 >= RTP_PORT_BASE + 2000 {
             RTP_PORT_BASE
         } else {
@@ -518,8 +529,8 @@ impl AudioService {
                 port,
             },
         );
-        inner.ports.insert(call, port);
-        Ok(port)
+        inner.ports.insert(call, public);
+        Ok(public)
     }
 
     /// Start or reconfigure a call's stream.
@@ -540,13 +551,17 @@ impl AudioService {
                 free
             }
         };
+        let [rtp, rtcp] = match inner.tunneled.get(&call) {
+            Some(media) => media.set_peer(s.remote),
+            None => [
+                s.remote,
+                SocketAddr::new(s.remote.ip(), s.remote.port().wrapping_add(1)),
+            ],
+        };
         if let Some(socks) = inner.reserved.remove(&call) {
-            let mut cfg = StreamConfig::new(s.codec, s.tx_pt, socks.rtp, s.remote);
+            let mut cfg = StreamConfig::new(s.codec, s.tx_pt, socks.rtp, rtp);
             cfg.rtcp = socks.rtcp;
-            cfg.remote_rtcp = Some(SocketAddr::new(
-                s.remote.ip(),
-                s.remote.port().wrapping_add(1),
-            ));
+            cfg.remote_rtcp = Some(rtcp);
             cfg.ptime_ms = s.ptime_ms.clamp(10, 60) as u8;
             cfg.dtmf_payload_type = s.dtmf_pt;
             cfg.srtp = s.srtp.clone();
@@ -568,11 +583,8 @@ impl AudioService {
             // start.)
             inner.send(Ec::SetRemote {
                 id: slot,
-                rtp: s.remote,
-                rtcp: Some(SocketAddr::new(
-                    s.remote.ip(),
-                    s.remote.port().wrapping_add(1),
-                )),
+                rtp,
+                rtcp: Some(rtcp),
             })?;
             inner.send(Ec::SetDirection {
                 id: slot,
@@ -594,6 +606,7 @@ impl AudioService {
             let mut inner = self.inner.lock().unwrap();
             inner.reserved.remove(&call);
             inner.ports.remove(&call);
+            inner.tunneled.remove(&call);
             inner.started.remove(&call);
             inner.connected.retain(|c| *c != call);
             if inner.opus_call == Some(call) {
@@ -2949,7 +2962,7 @@ mod volume_key_tests {
         key(&svc, 1);
         let mine = preview(&svc).unwrap();
         let call = add_call(&svc, CallState::Ringing);
-        let _ = svc.open(call);
+        let _ = svc.open(call, None);
         assert_eq!(
             (sounding(&svc), preview(&svc)),
             ((false, AudioPath::None), None)

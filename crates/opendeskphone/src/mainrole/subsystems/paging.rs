@@ -378,7 +378,7 @@ impl Service {
             return Err(format!("{codec:?} is not available"));
         }
         let call = self.ctx.store.next_call_id();
-        let port = self.audio.open(call)?;
+        let port = self.audio.open(call, None)?;
         let relay = StdUdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
             .map_err(|e| format!("relay socket: {e}"))?;
         let _ = relay.set_nonblocking(true);
@@ -475,7 +475,7 @@ impl Service {
         }
         let call = self.ctx.store.next_call_id();
         let fail = |e: String| CommandError::Failed(e);
-        self.audio.open(call).map_err(fail)?;
+        self.audio.open(call, None).map_err(fail)?;
         let stream = Stream {
             codec: b.codec,
             tx_pt: payload_type,

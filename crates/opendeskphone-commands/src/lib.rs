@@ -133,9 +133,15 @@ pub fn parse_line(line: &str) -> Result<Command, String> {
 /// Whether a setting is a secret, which a list does not show.
 fn secret(path: &str) -> bool {
     let leaf = &path[path.bytes().rposition(|b| b == b'.').map_or(0, |i| i + 1)..];
-    ["password", "passcode", "passphrase", "secret"]
-        .iter()
-        .any(|w| leaf.contains(w))
+    [
+        "password",
+        "passcode",
+        "passphrase",
+        "secret",
+        "credentials",
+    ]
+    .iter()
+    .any(|w| leaf.contains(w))
 }
 
 fn report(out: &mut impl Output, r: Result<(), String>) -> bool {

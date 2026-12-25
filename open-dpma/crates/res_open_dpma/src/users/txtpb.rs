@@ -106,6 +106,7 @@ pub(super) fn apply_phone(
     set(&mut phone.wallpaper_file, &p.wallpaper_file);
     set(&mut phone.opendeskphone_palette_file, &p.palette_file);
     set(&mut phone.blf_items, &p.blf_items);
+    set_flag(&mut phone.satellite, p.satellite);
     if let Some(v) = &p.app_data_tenant {
         if options::set_app_data_tenant(phone, v.as_bytes()).is_err() {
             dpma_ast::ast_log!(

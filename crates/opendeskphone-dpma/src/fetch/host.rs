@@ -4,11 +4,12 @@ use super::{Connect, Trust};
 use alloc::format;
 use alloc::string::{String, ToString};
 use core::net::SocketAddrV4;
+use core::pin::Pin;
 use opendeskphone_platform::{NetError, TcpStream};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Resolves a host name.  The default uses the system resolver.  Called on
 /// a blocking thread.
@@ -18,9 +19,20 @@ pub type Lookup = dyn Fn(&str, u16) -> std::io::Result<SocketAddr> + Send + Sync
 /// configuration.
 pub type TrustPolicy = dyn Fn() -> Trust + Send + Sync;
 
+/// A connection that a [`Tunnel`] made.
+pub trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
+
+type Connecting = Pin<Box<dyn Future<Output = Result<Box<dyn Io>, String>> + Send>>;
+
+/// Connects to a host and port in place of the host's network; `None`:
+/// use the network.  Asked at every connection.
+pub type Tunnel = dyn Fn(&str, u16) -> Option<Connecting> + Send + Sync;
+
 /// Downloads over the host's network.
 pub struct TokioNet {
     lookup: Arc<Lookup>,
+    tunnel: Option<Box<Tunnel>>,
     trust: Option<Box<TrustPolicy>>,
     /// Connection and per-read timeout.
     pub timeout: Duration,
@@ -46,9 +58,15 @@ impl TokioNet {
     pub fn with_lookup(lookup: Box<Lookup>) -> Self {
         TokioNet {
             lookup: Arc::from(lookup),
+            tunnel: None,
             trust: None,
             timeout: Duration::from_secs(30),
         }
+    }
+
+    pub fn with_tunnel(mut self, tunnel: Box<Tunnel>) -> Self {
+        self.tunnel = Some(tunnel);
+        self
     }
 
     /// Checks `https://` servers as `policy` says.  Without this, none is
@@ -61,7 +79,9 @@ impl TokioNet {
 
 /// A TCP connection of [`TokioNet`].
 pub struct TokioTcp {
-    stream: tokio::net::TcpStream,
+    stream: Box<dyn Io>,
+    /// Not known through a tunnel.
+    peer: Option<SocketAddr>,
     timeout: Duration,
 }
 
@@ -96,7 +116,7 @@ impl TcpStream for TokioTcp {
     }
 
     fn remote_addr(&self) -> Option<SocketAddrV4> {
-        match self.stream.peer_addr().ok()? {
+        match self.peer? {
             SocketAddr::V4(a) => Some(a),
             SocketAddr::V6(_) => None,
         }
@@ -111,6 +131,17 @@ impl Connect for TokioNet {
     type Tls = opendeskphone_platform::NoStream;
 
     async fn tcp(&self, host: &str, port: u16) -> Result<TokioTcp, String> {
+        if let Some(connect) = self.tunnel.as_ref().and_then(|t| t(host, port)) {
+            let stream = tokio::time::timeout(self.timeout, connect)
+                .await
+                .map_err(|_| format!("cannot connect to {host}: timed out"))?
+                .map_err(|e| format!("cannot connect to {host}: {e}"))?;
+            return Ok(TokioTcp {
+                stream,
+                peer: None,
+                timeout: self.timeout,
+            });
+        }
         let addr = match host.parse::<std::net::IpAddr>() {
             Ok(ip) => SocketAddr::new(ip, port),
             Err(_) => {
@@ -126,7 +157,8 @@ impl Connect for TokioNet {
             .map_err(|_| format!("cannot connect to {addr}: timed out"))?
             .map_err(|e| format!("cannot connect to {addr}: {e}"))?;
         Ok(TokioTcp {
-            stream,
+            stream: Box::new(stream),
+            peer: Some(addr),
             timeout: self.timeout,
         })
     }

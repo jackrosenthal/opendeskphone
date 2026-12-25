@@ -28,10 +28,7 @@ pub fn snapshot<H: Host>(h: &H) -> pb::StatusSnapshot {
         };
         (standalone, Vec::new())
     } else {
-        (
-            convert::provisioning(&s.provisioning),
-            convert::accounts(&s.accounts),
-        )
+        (provisioning_status(h), convert::accounts(&s.accounts))
     };
     let mut system = convert::system(&s.system, h.uptime_secs());
     #[cfg(feature = "phone")]
@@ -113,7 +110,15 @@ pub async fn sync_time<H: Host>(
 // ---------------------------------------------------------- provisioning
 
 pub fn provisioning_status<H: Host>(h: &H) -> pb::ProvisioningStatus {
-    convert::provisioning(&h.store().get::<st::Provisioning>())
+    pb::ProvisioningStatus {
+        #[cfg(feature = "phone")]
+        satellite: Some(convert::satellite(
+            &h.store().get::<st::Network>().satellite,
+            &super::view(h),
+        ))
+        .into(),
+        ..convert::provisioning(&h.store().get::<st::Provisioning>())
+    }
 }
 
 // -------------------------------------------------------------- accounts

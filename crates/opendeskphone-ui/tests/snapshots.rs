@@ -1190,6 +1190,38 @@ fn idle_service_icons() {
     }
 }
 
+#[test]
+fn idle_satellite_icon() {
+    for model in [
+        Model::D40,
+        Model::D50,
+        Model::D60,
+        Model::D65,
+        Model::D70,
+        Model::D80,
+        Model::B20,
+        Model::Vvx201,
+        Model::Vvx300,
+        Model::Vvx400,
+        Model::Vvx600,
+        Model::T54W,
+    ] {
+        let mut r = Rig::new(model);
+        r.running();
+        r.store
+            .update::<Network, _>(|n| n.satellite.phase = SatellitePhase::Connecting);
+        r.shot("63-idle-satellite-connecting");
+        let connecting = r.sim.frame(Screen::Main).unwrap().pixels;
+        r.store
+            .update::<Network, _>(|n| n.satellite.phase = SatellitePhase::Connected);
+        r.shot("63-idle-satellite");
+        assert!(
+            r.sim.frame(Screen::Main).unwrap().pixels != connecting,
+            "{model:?}: no icon for the satellite tunnel"
+        );
+    }
+}
+
 /// The Bluetooth application (D65) in each of its states: searching with
 /// nothing found yet, devices found, a pairing under way, a pairing
 /// question, a PIN to type, paired headsets while the search goes on and
@@ -2115,6 +2147,7 @@ fn wifi_shots(model: Model) {
             prefix_len: 24,
             ..Default::default()
         };
+        n.satellite.phase = SatellitePhase::Connected;
         n.wifi.status = WifiStatus::Connected {
             ssid: "Office".into(),
             bssid: "02:00:00:00:00:01".into(),

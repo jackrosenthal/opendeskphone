@@ -396,6 +396,7 @@ fn show_phone(a: &CliArgs) -> CliResult {
         "Open Desk Phone tone set: {}",
         or(&p.opendeskphone_tone_set, "None")
     );
+    bwriteln!(o, "Open Desk Phone satellite: {}", yes_no(p.satellite));
     bwriteln!(
         o,
         "Open Desk Phone palette file: {}",

@@ -98,18 +98,9 @@ fn wanted() -> Option<Announcement> {
         p if p.is_empty() => crate::config::DEFAULT_PORT.into(),
         p => p,
     };
-    let addr = text(|s| &s.mdns_addr);
-    let sip_url = (!addr.is_empty()).then(|| {
-        let transport = text(|s| &s.mdns_transport);
-        let sep = if transport.is_empty() {
-            ""
-        } else {
-            ";transport="
-        };
-        let mut entry =
-            dpma_ast::bformat!("sipUrl=sip:proxy@{}:{}{}{}", addr, port, sep, transport);
-        entry.truncate(255);
-        entry.split_off("sipUrl=".len())
+    let sip_url = s.as_ref().and_then(|s| s.sip_url()).map(|mut url| {
+        url.truncate(255 - "sipUrl=".len());
+        url
     });
     let name = match text(|s| &s.service_name) {
         n if n.is_empty() => crate::config::DEFAULT_SERVICE_NAME.into(),

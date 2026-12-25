@@ -23,7 +23,7 @@ use reqwless::response::{BodyReader, Response};
 #[cfg(feature = "std")]
 mod host;
 #[cfg(feature = "std")]
-pub use host::{Lookup, TokioNet, TokioTcp, TrustPolicy};
+pub use host::{Io, Lookup, TokioNet, TokioTcp, TrustPolicy, Tunnel};
 
 /// Redirects followed before giving up.
 const MAX_REDIRECTS: usize = 5;

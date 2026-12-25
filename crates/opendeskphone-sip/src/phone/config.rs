@@ -2,7 +2,7 @@
 //! `opendeskphone-config`'s merged view onto these, so this crate does not
 //! depend on the configuration crate.
 
-use crate::config::{AccountConfig, CodecPref, LocalCalls, TlsConfig, UaConfig, Watch};
+use crate::config::{AccountConfig, CodecPref, LentPorts, LocalCalls, TlsConfig, UaConfig, Watch};
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -106,6 +106,8 @@ pub struct SipConfig {
     pub version: FirmwareVersion,
     /// The phone's address, for Via, Contact, and SDP.
     pub local_ip: IpAddr,
+    /// See [`UaConfig::lent_ports`].
+    pub lent_ports: Option<LentPorts>,
     /// Local UDP (and TCP source-independent) signaling port.  0 picks a
     /// free port (tests).
     pub local_port: u16,
@@ -178,6 +180,7 @@ impl SipConfig {
             model,
             version: FirmwareVersion::CURRENT,
             local_ip,
+            lent_ports: None,
             local_port: 5060,
             accounts: Vec::new(),
             codecs: vec![
@@ -241,6 +244,7 @@ impl SipConfig {
         UaConfig {
             user_agent: self.user_agent(),
             local_ip: self.local_ip,
+            lent_ports: self.lent_ports,
             accounts: self.accounts().to_vec(),
             watch: self
                 .blf

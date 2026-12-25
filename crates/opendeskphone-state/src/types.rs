@@ -473,6 +473,31 @@ pub struct Network {
     pub uplink: Uplink,
     #[cfg(feature = "phone")]
     pub wifi: Wifi,
+    /// The tunnel to a DPMA server on another network.  Owner: telephony.
+    #[cfg(feature = "phone")]
+    pub satellite: Satellite,
+}
+
+#[cfg(feature = "phone")]
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Satellite {
+    pub phase: SatellitePhase,
+    /// Why the last attempt failed or the tunnel closed; empty once a tunnel
+    /// opens.
+    pub error: String,
+}
+
+#[cfg(feature = "phone")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SatellitePhase {
+    /// The phone has no satellite URL or credentials.
+    #[default]
+    Off,
+    /// The phone reaches the server directly, or is still trying to.
+    Standby,
+    Connecting,
+    /// All traffic with the server goes through the tunnel.
+    Connected,
 }
 
 /// The link that carries the phone's IP traffic.

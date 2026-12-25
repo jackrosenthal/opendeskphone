@@ -4,8 +4,8 @@
 use super::*;
 use crate::wallpaper::{Category, Wallpaper};
 use opendeskphone_state::{
-    AddrSource, AudioPath, CallLogKind, DspStatus, ForwardKind, Registration, Skin, TrialBoot,
-    VolumeTarget,
+    AddrSource, AudioPath, CallLogKind, DspStatus, ForwardKind, Registration, SatellitePhase, Skin,
+    TrialBoot, VolumeTarget,
 };
 
 fn set(cx: &Cx, id: &str, value: impl Into<String>) {
@@ -1644,6 +1644,15 @@ pub(crate) fn network_status() -> Box<dyn Screen> {
                 "LLDP".to_string(),
                 format!("{} {}", l.system_name, l.port_id),
             ));
+        }
+        let satellite = match n.satellite.phase {
+            SatellitePhase::Off => None,
+            SatellitePhase::Standby => Some(tr::SATELLITE_STANDBY),
+            SatellitePhase::Connecting => Some(tr::SATELLITE_CONNECTING),
+            SatellitePhase::Connected => Some(tr::SATELLITE_CONNECTED),
+        };
+        if let Some(satellite) = satellite {
+            v.push((tr::SATELLITE.to_string(), satellite.to_string()));
         }
         v.push((tr::MAC.to_string(), cx.st.system.mac_string()));
         if !n.detail.is_empty() {

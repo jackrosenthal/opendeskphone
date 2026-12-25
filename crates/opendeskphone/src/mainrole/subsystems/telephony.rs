@@ -20,7 +20,8 @@ use opendeskphone_media::PayloadCodec;
 use opendeskphone_media::engine::SrtpConfig;
 use opendeskphone_media::srtp::{MasterKey, Suite};
 use opendeskphone_sip::{
-    AccountConfig, CodecPref, Media, MediaControl, MediaEvent, RingRequest, SipConfig, SipHandle,
+    AccountConfig, CodecPref, LentPorts, Media, MediaControl, MediaEvent, RingRequest, SipConfig,
+    SipHandle,
 };
 use opendeskphone_state::{
     AccountId, AudioPath, CallId, CallLog, CallLogEntry, CallLogKind, Codec, Features, Forward,
@@ -49,6 +50,7 @@ struct SipMedia {
     audio: AudioService,
     store: Store,
     ringtone: Arc<Mutex<String>>,
+    net: NetHandle,
 }
 
 fn payload_codec(c: Codec, ilbc_30ms: bool) -> Option<PayloadCodec> {
@@ -94,7 +96,8 @@ impl MediaControl for SipMedia {
     }
 
     fn open(&self, call: CallId) -> Result<u16, String> {
-        self.audio.open(call)
+        self.audio
+            .open(call, self.net.satellite().tunnel().as_ref())
     }
 
     fn start(&self, call: CallId, p: &Media) -> Result<(), String> {
@@ -168,7 +171,7 @@ impl MediaControl for SipMedia {
 }
 
 // ------------------------------------------------------------------------
-// Name resolution through the network manager's resolver.
+// Name resolution on the server's network: the tunnel's, or the phone's.
 
 struct NetResolver(NetHandle);
 
@@ -180,28 +183,15 @@ impl opendeskphone_sip::Resolver for NetResolver {
         port: u16,
         _transport: opendeskphone_state::Transport,
     ) -> Result<SocketAddr, String> {
-        if let Ok(ip) = host
-            .trim_matches(|c| c == '[' || c == ']')
-            .parse::<IpAddr>()
-        {
-            return Ok(SocketAddr::new(ip, port));
+        let host = host.trim_matches(['[', ']']);
+        let tunnel = self.0.satellite().tunnel();
+        match tunnel.filter(|_| host.parse::<IpAddr>().is_err()) {
+            Some(t) => match t.resolve(host).await?.first() {
+                Some(ip) => Ok(SocketAddr::new(*ip, port)),
+                None => Err(format!("{host} has no address")),
+            },
+            None => super::apphttp::resolve(Some(&self.0), host, port).await,
         }
-        if let Some(resolver) = self.0.resolver() {
-            match resolver.lookup_ip(host, false, false).await {
-                Ok(addrs) => {
-                    if let Some(ip) = addrs.first() {
-                        return Ok(SocketAddr::new(*ip, port));
-                    }
-                }
-                Err(e) => return Err(format!("cannot resolve {host}: {e:?}")),
-            }
-        }
-        // Simulator, or the manager is not up: the host system's resolver.
-        tokio::net::lookup_host((host, port))
-            .await
-            .map_err(|e| format!("cannot resolve {host}: {e}"))?
-            .next()
-            .ok_or_else(|| format!("{host} has no address"))
     }
 }
 
@@ -249,9 +239,10 @@ fn sip_config(
     cfg: &Config,
     identity: Option<&Identity>,
     nv: &Nvdata,
-    local_ip: IpAddr,
+    address: Address,
 ) -> SipConfig {
-    let mut out = SipConfig::new(state_model(ctx.model), local_ip);
+    let mut out = SipConfig::new(state_model(ctx.model), address.ip);
+    out.lent_ports = address.lent_ports;
     let effective = cfg.effective();
     let sip = cfg.sip();
     out.local_port = sip.udp_port;
@@ -355,6 +346,30 @@ fn sip_config(
         out.park_extension = park.to_owned();
     }
     out
+}
+
+#[derive(Clone, Copy)]
+struct Address {
+    ip: IpAddr,
+    lent_ports: Option<LentPorts>,
+}
+
+/// Where the server reaches the phone: the tunnel's far end, else the
+/// phone's address.
+fn address(ctx: &Context, net: &NetHandle) -> Option<Address> {
+    if let Some(t) = net.satellite().tunnel() {
+        return Some(Address {
+            ip: t.address(),
+            lent_ports: Some(LentPorts {
+                sip: t.sip_port(),
+                sips: t.sips_port(),
+            }),
+        });
+    }
+    local_ip(ctx).map(|ip| Address {
+        ip,
+        lent_ports: None,
+    })
 }
 
 /// The phone's address: from the network state, or (simulator) the address
@@ -646,6 +661,17 @@ pub fn start(
         let changed = changed.clone();
         hub.on_change(move |_| changed.notify_one());
     }
+    if ctx.recovery.is_none() {
+        let changed = Arc::new(Notify::new());
+        let wake = changed.clone();
+        hub.on_change(move |_| wake.notify_one());
+        tokio::spawn(super::satellite::run(
+            ctx.clone(),
+            config.clone(),
+            net.clone(),
+            changed,
+        ));
+    }
     tokio::spawn(run(
         ctx.clone(),
         config,
@@ -677,13 +703,13 @@ async fn run(
     let early = super::provisioning::early_commands(&ctx.store);
 
     // Wait for an address.
-    let ip = loop {
-        if let Some(ip) = local_ip(&ctx) {
-            break ip;
+    let first = loop {
+        if let Some(a) = address(&ctx, &net) {
+            break a;
         }
         sub.changed().await;
     };
-    audio.set_local_ip(ip);
+    let ip = first.ip;
 
     let ringtone = Arc::new(Mutex::new(String::new()));
     let set_ringtone = |cfg: &Config| *ringtone.lock().unwrap() = cfg.ringtones().active;
@@ -693,12 +719,13 @@ async fn run(
             (s.config(), s.identity())
         };
         set_ringtone(&cfg);
-        sip_config(&ctx, &cfg, identity.as_ref(), &nv, ip)
+        sip_config(&ctx, &cfg, identity.as_ref(), &nv, first)
     };
     let media: Arc<dyn MediaControl> = Arc::new(SipMedia {
         audio: audio.clone(),
         store: ctx.store.clone(),
         ringtone: ringtone.clone(),
+        net: net.clone(),
     });
     let resolver: Arc<dyn opendeskphone_sip::Resolver> = Arc::new(NetResolver(net.clone()));
     // SIP sockets carry the network's SIP marks (DSCP and priority), read
@@ -827,18 +854,20 @@ async fn run(
             _ = sub.changed() => {}
             _ = changed.notified() => {}
         }
-        let Some(ip) = local_ip(&ctx) else { continue };
-        audio.set_local_ip(ip);
+        let Some(at) = address(&ctx, &net) else {
+            continue;
+        };
         let (cfg, identity) = {
             let s = config.lock().unwrap();
             (s.config(), s.identity())
         };
         set_ringtone(&cfg);
-        let next = sip_config(&ctx, &cfg, identity.as_ref(), &nv, ip);
+        let next = sip_config(&ctx, &cfg, identity.as_ref(), &nv, at);
         if next != current {
             info!(
-                "sip: configuration changed ({} account(s), address {ip})",
-                next.accounts.len()
+                "sip: configuration changed ({} account(s), address {})",
+                next.accounts.len(),
+                at.ip
             );
             sip.reconfigure(next.clone());
             current = next;

@@ -21,6 +21,14 @@ The file's fields are the objects of `res_digium_phone.conf`: `general`, and any
 - **Phone settings.**  A phone's stock options that Open Desk Phone devices share, e.g., `brightness`, `timezone`, `name_format`, and `codecs`, and the [Open Desk Phone options](opendeskphone-options.md) are settings in `config`, except `opendeskphone_palette_file` and `opendeskphone_app_data_tenant`, which are the phone's `palette_file` and `app_data_tenant`.  The active ringtone is `config`'s `audio.ringtone`, or else the phone's first built-in `ringtone`.  A network's `ntp_server`, `syslog_*`, `network_vlan_*`, `*_qos`, `*_dscp`, `pc_vlan_id`, and `udp_ka_interval` are settings in the network's `config`.
 - **Stock options.**  What only stock firmware reads, e.g., `show_call_log`, `idle_company_text`, the `<model>_logo_file` options (`logo`), the 802.1X certificates (`dot1x`), and OpenVPN (`openvpn`), is in the phone's `stock`.
 
+These fields have no option in `res_digium_phone.conf`:
+
+| Field | Value | Default | Effect |
+|---|---|---|---|
+| `general`'s `satellite_url` | `https` URL | None | The URL at which [satellite phones](administration.md#satellite-phones) reach the server.  Without the field, satellite phones cannot connect. |
+| `general`'s `satellite_bind` | IP address and port, e.g., `192.0.2.10:8090` or `[::1]:8090` | `127.0.0.1:8090` | Where the module listens for the web proxy that serves `satellite_url`. |
+| A phone's `satellite` | `true` or `false` | `false` | Whether the phone may connect to `satellite_url`.  The phone's configuration then includes the URL and the phone's credentials.  The ATAs ignore the field. |
+
 The schema is [`server.proto`](https://github.com/jackrosenthal/opendeskphone/blob/main/open-dpma/crates/dpma-proto/proto/opendeskphone/dpma/v1/server.proto); the settings are [`config.proto`](https://github.com/jackrosenthal/opendeskphone/blob/main/open-dpma/crates/dpma-proto/proto/opendeskphone/config/v1/config.proto).
 
 ## Settings

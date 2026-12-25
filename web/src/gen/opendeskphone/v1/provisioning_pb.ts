@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file opendeskphone/v1/provisioning.proto.
  */
 export const file_opendeskphone_v1_provisioning: GenFile = /*@__PURE__*/
-  fileDesc("CiNvcGVuZGVza3Bob25lL3YxL3Byb3Zpc2lvbmluZy5wcm90bxIQb3BlbmRlc2twaG9uZS52MSJmChJQcm92aXNpb25pbmdTZXJ2ZXISMQoGc291cmNlGAEgASgOMiEub3BlbmRlc2twaG9uZS52MS5EaXNjb3ZlcnlTb3VyY2USDAoEbmFtZRgCIAEoCRIPCgdhZGRyZXNzGAMgASgJIjwKDVByb3Zpc2lvblVzZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCgluZWVkc19waW4YAyABKAgitgMKElByb3Zpc2lvbmluZ1N0YXR1cxIvCgVwaGFzZRgBIAEoDjIgLm9wZW5kZXNrcGhvbmUudjEuUHJvdmlzaW9uUGhhc2USFgoOZmFpbHVyZV9yZWFzb24YAiABKAkSGQoMZmFpbHVyZV9jb2RlGAMgASgFSACIAQESOAoKZGlzY292ZXJlZBgEIAMoCzIkLm9wZW5kZXNrcGhvbmUudjEuUHJvdmlzaW9uaW5nU2VydmVyEjQKBnNlcnZlchgFIAEoCzIkLm9wZW5kZXNrcGhvbmUudjEuUHJvdmlzaW9uaW5nU2VydmVyEhkKEXNlcnZlcl91c2VyX2FnZW50GAYgASgJEi4KBXVzZXJzGAcgAygLMh8ub3BlbmRlc2twaG9uZS52MS5Qcm92aXNpb25Vc2VyEhUKDWFzc2lnbmVkX3VzZXIYCCABKAkSEAoIYXR0YWNoZWQYCSABKAgSEgoKY29uZmlnX21kNRgKIAEoCRIYChBvZmZlcmVkX2Zpcm13YXJlGAsgASgJEhkKEWxhc3Rfc3VjY2Vzc191bml4GAwgASgEQg8KDV9mYWlsdXJlX2NvZGUiGAoWR2V0UHJvdmlzaW9uaW5nUmVxdWVzdCJPChdHZXRQcm92aXNpb25pbmdSZXNwb25zZRI0CgZzdGF0dXMYASABKAsyJC5vcGVuZGVza3Bob25lLnYxLlByb3Zpc2lvbmluZ1N0YXR1cyIaChhXYXRjaFByb3Zpc2lvbmluZ1JlcXVlc3QiUQoZV2F0Y2hQcm92aXNpb25pbmdSZXNwb25zZRI0CgZzdGF0dXMYASABKAsyJC5vcGVuZGVza3Bob25lLnYxLlByb3Zpc2lvbmluZ1N0YXR1cyIqChhTdGFydFByb3Zpc2lvbmluZ1JlcXVlc3QSDgoGc2VydmVyGAEgASgJIhsKGVN0YXJ0UHJvdmlzaW9uaW5nUmVzcG9uc2UiLAoRU2VsZWN0VXNlclJlcXVlc3QSCgoCaWQYASABKAkSCwoDcGluGAIgASgJIhQKElNlbGVjdFVzZXJSZXNwb25zZSIUChJSZXByb3Zpc2lvblJlcXVlc3QiFQoTUmVwcm92aXNpb25SZXNwb25zZSIbChlGb3JnZXRQcm92aXNpb25pbmdSZXF1ZXN0IhwKGkZvcmdldFByb3Zpc2lvbmluZ1Jlc3BvbnNlIhkKF1NraXBQcm92aXNpb25pbmdSZXF1ZXN0IhoKGFNraXBQcm92aXNpb25pbmdSZXNwb25zZSr1AgoOUHJvdmlzaW9uUGhhc2USHwobUFJPVklTSU9OX1BIQVNFX1VOU1BFQ0lGSUVEEAASGAoUUFJPVklTSU9OX1BIQVNFX0lETEUQARIfChtQUk9WSVNJT05fUEhBU0VfRElTQ09WRVJJTkcQAhIjCh9QUk9WSVNJT05fUEhBU0VfQVdBSVRJTkdfU0VSVkVSEAMSHwobUFJPVklTSU9OX1BIQVNFX0hBTkRTSEFLSU5HEAQSIQodUFJPVklTSU9OX1BIQVNFX0FXQUlUSU5HX1VTRVIQBRIjCh9QUk9WSVNJT05fUEhBU0VfRkVUQ0hJTkdfQ09ORklHEAYSHAoYUFJPVklTSU9OX1BIQVNFX0FQUExZSU5HEAcSHwobUFJPVklTSU9OX1BIQVNFX1BST1ZJU0lPTkVEEAgSHgoaUFJPVklTSU9OX1BIQVNFX1NUQU5EQUxPTkUQCRIaChZQUk9WSVNJT05fUEhBU0VfRkFJTEVEEAoqogEKD0Rpc2NvdmVyeVNvdXJjZRIgChxESVNDT1ZFUllfU09VUkNFX1VOU1BFQ0lGSUVEEAASGgoWRElTQ09WRVJZX1NPVVJDRV9TQVZFRBABEhkKFURJU0NPVkVSWV9TT1VSQ0VfREhDUBACEhkKFURJU0NPVkVSWV9TT1VSQ0VfTUROUxADEhsKF0RJU0NPVkVSWV9TT1VSQ0VfTUFOVUFMEAQy7AUKE1Byb3Zpc2lvbmluZ1NlcnZpY2USZgoPR2V0UHJvdmlzaW9uaW5nEigub3BlbmRlc2twaG9uZS52MS5HZXRQcm92aXNpb25pbmdSZXF1ZXN0Gikub3BlbmRlc2twaG9uZS52MS5HZXRQcm92aXNpb25pbmdSZXNwb25zZRJuChFXYXRjaFByb3Zpc2lvbmluZxIqLm9wZW5kZXNrcGhvbmUudjEuV2F0Y2hQcm92aXNpb25pbmdSZXF1ZXN0Gisub3BlbmRlc2twaG9uZS52MS5XYXRjaFByb3Zpc2lvbmluZ1Jlc3BvbnNlMAESbAoRU3RhcnRQcm92aXNpb25pbmcSKi5vcGVuZGVza3Bob25lLnYxLlN0YXJ0UHJvdmlzaW9uaW5nUmVxdWVzdBorLm9wZW5kZXNrcGhvbmUudjEuU3RhcnRQcm92aXNpb25pbmdSZXNwb25zZRJXCgpTZWxlY3RVc2VyEiMub3BlbmRlc2twaG9uZS52MS5TZWxlY3RVc2VyUmVxdWVzdBokLm9wZW5kZXNrcGhvbmUudjEuU2VsZWN0VXNlclJlc3BvbnNlEloKC1JlcHJvdmlzaW9uEiQub3BlbmRlc2twaG9uZS52MS5SZXByb3Zpc2lvblJlcXVlc3QaJS5vcGVuZGVza3Bob25lLnYxLlJlcHJvdmlzaW9uUmVzcG9uc2USbwoSRm9yZ2V0UHJvdmlzaW9uaW5nEisub3BlbmRlc2twaG9uZS52MS5Gb3JnZXRQcm92aXNpb25pbmdSZXF1ZXN0Giwub3BlbmRlc2twaG9uZS52MS5Gb3JnZXRQcm92aXNpb25pbmdSZXNwb25zZRJpChBTa2lwUHJvdmlzaW9uaW5nEikub3BlbmRlc2twaG9uZS52MS5Ta2lwUHJvdmlzaW9uaW5nUmVxdWVzdBoqLm9wZW5kZXNrcGhvbmUudjEuU2tpcFByb3Zpc2lvbmluZ1Jlc3BvbnNlYgZwcm90bzM");
+  fileDesc("CiNvcGVuZGVza3Bob25lL3YxL3Byb3Zpc2lvbmluZy5wcm90bxIQb3BlbmRlc2twaG9uZS52MSJmChJQcm92aXNpb25pbmdTZXJ2ZXISMQoGc291cmNlGAEgASgOMiEub3BlbmRlc2twaG9uZS52MS5EaXNjb3ZlcnlTb3VyY2USDAoEbmFtZRgCIAEoCRIPCgdhZGRyZXNzGAMgASgJIjwKDVByb3Zpc2lvblVzZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCgluZWVkc19waW4YAyABKAgi5gMKElByb3Zpc2lvbmluZ1N0YXR1cxIvCgVwaGFzZRgBIAEoDjIgLm9wZW5kZXNrcGhvbmUudjEuUHJvdmlzaW9uUGhhc2USFgoOZmFpbHVyZV9yZWFzb24YAiABKAkSGQoMZmFpbHVyZV9jb2RlGAMgASgFSACIAQESOAoKZGlzY292ZXJlZBgEIAMoCzIkLm9wZW5kZXNrcGhvbmUudjEuUHJvdmlzaW9uaW5nU2VydmVyEjQKBnNlcnZlchgFIAEoCzIkLm9wZW5kZXNrcGhvbmUudjEuUHJvdmlzaW9uaW5nU2VydmVyEhkKEXNlcnZlcl91c2VyX2FnZW50GAYgASgJEi4KBXVzZXJzGAcgAygLMh8ub3BlbmRlc2twaG9uZS52MS5Qcm92aXNpb25Vc2VyEhUKDWFzc2lnbmVkX3VzZXIYCCABKAkSEAoIYXR0YWNoZWQYCSABKAgSEgoKY29uZmlnX21kNRgKIAEoCRIYChBvZmZlcmVkX2Zpcm13YXJlGAsgASgJEhkKEWxhc3Rfc3VjY2Vzc191bml4GAwgASgEEi4KCXNhdGVsbGl0ZRgNIAEoCzIbLm9wZW5kZXNrcGhvbmUudjEuU2F0ZWxsaXRlQg8KDV9mYWlsdXJlX2NvZGUigQEKCVNhdGVsbGl0ZRIvCgVwaGFzZRgBIAEoDjIgLm9wZW5kZXNrcGhvbmUudjEuU2F0ZWxsaXRlUGhhc2USDQoFZXJyb3IYAiABKAkSCwoDdXJsGAMgASgJEhcKD2hhc19jcmVkZW50aWFscxgEIAEoCBIOCgZsb2NrZWQYBSABKAgiGAoWR2V0UHJvdmlzaW9uaW5nUmVxdWVzdCJPChdHZXRQcm92aXNpb25pbmdSZXNwb25zZRI0CgZzdGF0dXMYASABKAsyJC5vcGVuZGVza3Bob25lLnYxLlByb3Zpc2lvbmluZ1N0YXR1cyIaChhXYXRjaFByb3Zpc2lvbmluZ1JlcXVlc3QiUQoZV2F0Y2hQcm92aXNpb25pbmdSZXNwb25zZRI0CgZzdGF0dXMYASABKAsyJC5vcGVuZGVza3Bob25lLnYxLlByb3Zpc2lvbmluZ1N0YXR1cyIqChhTdGFydFByb3Zpc2lvbmluZ1JlcXVlc3QSDgoGc2VydmVyGAEgASgJIhsKGVN0YXJ0UHJvdmlzaW9uaW5nUmVzcG9uc2UiLAoRU2VsZWN0VXNlclJlcXVlc3QSCgoCaWQYASABKAkSCwoDcGluGAIgASgJIhQKElNlbGVjdFVzZXJSZXNwb25zZSIUChJSZXByb3Zpc2lvblJlcXVlc3QiFQoTUmVwcm92aXNpb25SZXNwb25zZSIbChlGb3JnZXRQcm92aXNpb25pbmdSZXF1ZXN0IhwKGkZvcmdldFByb3Zpc2lvbmluZ1Jlc3BvbnNlIhkKF1NraXBQcm92aXNpb25pbmdSZXF1ZXN0IhoKGFNraXBQcm92aXNpb25pbmdSZXNwb25zZSJMChNTZXRTYXRlbGxpdGVSZXF1ZXN0EgsKA3VybBgBIAEoCRIYCgtjcmVkZW50aWFscxgCIAEoCUgAiAEBQg4KDF9jcmVkZW50aWFscyJGChRTZXRTYXRlbGxpdGVSZXNwb25zZRIuCglzYXRlbGxpdGUYASABKAsyGy5vcGVuZGVza3Bob25lLnYxLlNhdGVsbGl0ZSr1AgoOUHJvdmlzaW9uUGhhc2USHwobUFJPVklTSU9OX1BIQVNFX1VOU1BFQ0lGSUVEEAASGAoUUFJPVklTSU9OX1BIQVNFX0lETEUQARIfChtQUk9WSVNJT05fUEhBU0VfRElTQ09WRVJJTkcQAhIjCh9QUk9WSVNJT05fUEhBU0VfQVdBSVRJTkdfU0VSVkVSEAMSHwobUFJPVklTSU9OX1BIQVNFX0hBTkRTSEFLSU5HEAQSIQodUFJPVklTSU9OX1BIQVNFX0FXQUlUSU5HX1VTRVIQBRIjCh9QUk9WSVNJT05fUEhBU0VfRkVUQ0hJTkdfQ09ORklHEAYSHAoYUFJPVklTSU9OX1BIQVNFX0FQUExZSU5HEAcSHwobUFJPVklTSU9OX1BIQVNFX1BST1ZJU0lPTkVEEAgSHgoaUFJPVklTSU9OX1BIQVNFX1NUQU5EQUxPTkUQCRIaChZQUk9WSVNJT05fUEhBU0VfRkFJTEVEEAoqogEKD0Rpc2NvdmVyeVNvdXJjZRIgChxESVNDT1ZFUllfU09VUkNFX1VOU1BFQ0lGSUVEEAASGgoWRElTQ09WRVJZX1NPVVJDRV9TQVZFRBABEhkKFURJU0NPVkVSWV9TT1VSQ0VfREhDUBACEhkKFURJU0NPVkVSWV9TT1VSQ0VfTUROUxADEhsKF0RJU0NPVkVSWV9TT1VSQ0VfTUFOVUFMEAQqpgEKDlNhdGVsbGl0ZVBoYXNlEh8KG1NBVEVMTElURV9QSEFTRV9VTlNQRUNJRklFRBAAEhcKE1NBVEVMTElURV9QSEFTRV9PRkYQARIbChdTQVRFTExJVEVfUEhBU0VfU1RBTkRCWRACEh4KGlNBVEVMTElURV9QSEFTRV9DT05ORUNUSU5HEAMSHQoZU0FURUxMSVRFX1BIQVNFX0NPTk5FQ1RFRBAEMssGChNQcm92aXNpb25pbmdTZXJ2aWNlEmYKD0dldFByb3Zpc2lvbmluZxIoLm9wZW5kZXNrcGhvbmUudjEuR2V0UHJvdmlzaW9uaW5nUmVxdWVzdBopLm9wZW5kZXNrcGhvbmUudjEuR2V0UHJvdmlzaW9uaW5nUmVzcG9uc2USbgoRV2F0Y2hQcm92aXNpb25pbmcSKi5vcGVuZGVza3Bob25lLnYxLldhdGNoUHJvdmlzaW9uaW5nUmVxdWVzdBorLm9wZW5kZXNrcGhvbmUudjEuV2F0Y2hQcm92aXNpb25pbmdSZXNwb25zZTABEmwKEVN0YXJ0UHJvdmlzaW9uaW5nEioub3BlbmRlc2twaG9uZS52MS5TdGFydFByb3Zpc2lvbmluZ1JlcXVlc3QaKy5vcGVuZGVza3Bob25lLnYxLlN0YXJ0UHJvdmlzaW9uaW5nUmVzcG9uc2USVwoKU2VsZWN0VXNlchIjLm9wZW5kZXNrcGhvbmUudjEuU2VsZWN0VXNlclJlcXVlc3QaJC5vcGVuZGVza3Bob25lLnYxLlNlbGVjdFVzZXJSZXNwb25zZRJaCgtSZXByb3Zpc2lvbhIkLm9wZW5kZXNrcGhvbmUudjEuUmVwcm92aXNpb25SZXF1ZXN0GiUub3BlbmRlc2twaG9uZS52MS5SZXByb3Zpc2lvblJlc3BvbnNlEm8KEkZvcmdldFByb3Zpc2lvbmluZxIrLm9wZW5kZXNrcGhvbmUudjEuRm9yZ2V0UHJvdmlzaW9uaW5nUmVxdWVzdBosLm9wZW5kZXNrcGhvbmUudjEuRm9yZ2V0UHJvdmlzaW9uaW5nUmVzcG9uc2USaQoQU2tpcFByb3Zpc2lvbmluZxIpLm9wZW5kZXNrcGhvbmUudjEuU2tpcFByb3Zpc2lvbmluZ1JlcXVlc3QaKi5vcGVuZGVza3Bob25lLnYxLlNraXBQcm92aXNpb25pbmdSZXNwb25zZRJdCgxTZXRTYXRlbGxpdGUSJS5vcGVuZGVza3Bob25lLnYxLlNldFNhdGVsbGl0ZVJlcXVlc3QaJi5vcGVuZGVza3Bob25lLnYxLlNldFNhdGVsbGl0ZVJlc3BvbnNlYgZwcm90bzM");
 
 /**
  * @generated from message opendeskphone.v1.ProvisioningServer
@@ -129,6 +129,13 @@ export type ProvisioningStatus = Message<"opendeskphone.v1.ProvisioningStatus"> 
    * @generated from field: uint64 last_success_unix = 12;
    */
   lastSuccessUnix: bigint;
+
+  /**
+   * Unset on devices without satellite mode.
+   *
+   * @generated from field: opendeskphone.v1.Satellite satellite = 13;
+   */
+  satellite?: Satellite | undefined;
 };
 
 /**
@@ -137,6 +144,47 @@ export type ProvisioningStatus = Message<"opendeskphone.v1.ProvisioningStatus"> 
  */
 export const ProvisioningStatusSchema: GenMessage<ProvisioningStatus> = /*@__PURE__*/
   messageDesc(file_opendeskphone_v1_provisioning, 2);
+
+/**
+ * The encrypted tunnel to a server on another network.
+ *
+ * @generated from message opendeskphone.v1.Satellite
+ */
+export type Satellite = Message<"opendeskphone.v1.Satellite"> & {
+  /**
+   * @generated from field: opendeskphone.v1.SatellitePhase phase = 1;
+   */
+  phase: SatellitePhase;
+
+  /**
+   * Why the last attempt failed or the tunnel closed.
+   *
+   * @generated from field: string error = 2;
+   */
+  error: string;
+
+  /**
+   * @generated from field: string url = 3;
+   */
+  url: string;
+
+  /**
+   * @generated from field: bool has_credentials = 4;
+   */
+  hasCredentials: boolean;
+
+  /**
+   * @generated from field: bool locked = 5;
+   */
+  locked: boolean;
+};
+
+/**
+ * Describes the message opendeskphone.v1.Satellite.
+ * Use `create(SatelliteSchema)` to create a new message.
+ */
+export const SatelliteSchema: GenMessage<Satellite> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_provisioning, 3);
 
 /**
  * @generated from message opendeskphone.v1.GetProvisioningRequest
@@ -149,7 +197,7 @@ export type GetProvisioningRequest = Message<"opendeskphone.v1.GetProvisioningRe
  * Use `create(GetProvisioningRequestSchema)` to create a new message.
  */
 export const GetProvisioningRequestSchema: GenMessage<GetProvisioningRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 3);
+  messageDesc(file_opendeskphone_v1_provisioning, 4);
 
 /**
  * @generated from message opendeskphone.v1.GetProvisioningResponse
@@ -166,7 +214,7 @@ export type GetProvisioningResponse = Message<"opendeskphone.v1.GetProvisioningR
  * Use `create(GetProvisioningResponseSchema)` to create a new message.
  */
 export const GetProvisioningResponseSchema: GenMessage<GetProvisioningResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 4);
+  messageDesc(file_opendeskphone_v1_provisioning, 5);
 
 /**
  * @generated from message opendeskphone.v1.WatchProvisioningRequest
@@ -179,7 +227,7 @@ export type WatchProvisioningRequest = Message<"opendeskphone.v1.WatchProvisioni
  * Use `create(WatchProvisioningRequestSchema)` to create a new message.
  */
 export const WatchProvisioningRequestSchema: GenMessage<WatchProvisioningRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 5);
+  messageDesc(file_opendeskphone_v1_provisioning, 6);
 
 /**
  * @generated from message opendeskphone.v1.WatchProvisioningResponse
@@ -196,7 +244,7 @@ export type WatchProvisioningResponse = Message<"opendeskphone.v1.WatchProvision
  * Use `create(WatchProvisioningResponseSchema)` to create a new message.
  */
 export const WatchProvisioningResponseSchema: GenMessage<WatchProvisioningResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 6);
+  messageDesc(file_opendeskphone_v1_provisioning, 7);
 
 /**
  * @generated from message opendeskphone.v1.StartProvisioningRequest
@@ -215,7 +263,7 @@ export type StartProvisioningRequest = Message<"opendeskphone.v1.StartProvisioni
  * Use `create(StartProvisioningRequestSchema)` to create a new message.
  */
 export const StartProvisioningRequestSchema: GenMessage<StartProvisioningRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 7);
+  messageDesc(file_opendeskphone_v1_provisioning, 8);
 
 /**
  * @generated from message opendeskphone.v1.StartProvisioningResponse
@@ -228,7 +276,7 @@ export type StartProvisioningResponse = Message<"opendeskphone.v1.StartProvision
  * Use `create(StartProvisioningResponseSchema)` to create a new message.
  */
 export const StartProvisioningResponseSchema: GenMessage<StartProvisioningResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 8);
+  messageDesc(file_opendeskphone_v1_provisioning, 9);
 
 /**
  * @generated from message opendeskphone.v1.SelectUserRequest
@@ -250,7 +298,7 @@ export type SelectUserRequest = Message<"opendeskphone.v1.SelectUserRequest"> & 
  * Use `create(SelectUserRequestSchema)` to create a new message.
  */
 export const SelectUserRequestSchema: GenMessage<SelectUserRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 9);
+  messageDesc(file_opendeskphone_v1_provisioning, 10);
 
 /**
  * @generated from message opendeskphone.v1.SelectUserResponse
@@ -263,7 +311,7 @@ export type SelectUserResponse = Message<"opendeskphone.v1.SelectUserResponse"> 
  * Use `create(SelectUserResponseSchema)` to create a new message.
  */
 export const SelectUserResponseSchema: GenMessage<SelectUserResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 10);
+  messageDesc(file_opendeskphone_v1_provisioning, 11);
 
 /**
  * @generated from message opendeskphone.v1.ReprovisionRequest
@@ -276,7 +324,7 @@ export type ReprovisionRequest = Message<"opendeskphone.v1.ReprovisionRequest"> 
  * Use `create(ReprovisionRequestSchema)` to create a new message.
  */
 export const ReprovisionRequestSchema: GenMessage<ReprovisionRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 11);
+  messageDesc(file_opendeskphone_v1_provisioning, 12);
 
 /**
  * @generated from message opendeskphone.v1.ReprovisionResponse
@@ -289,7 +337,7 @@ export type ReprovisionResponse = Message<"opendeskphone.v1.ReprovisionResponse"
  * Use `create(ReprovisionResponseSchema)` to create a new message.
  */
 export const ReprovisionResponseSchema: GenMessage<ReprovisionResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 12);
+  messageDesc(file_opendeskphone_v1_provisioning, 13);
 
 /**
  * @generated from message opendeskphone.v1.ForgetProvisioningRequest
@@ -302,7 +350,7 @@ export type ForgetProvisioningRequest = Message<"opendeskphone.v1.ForgetProvisio
  * Use `create(ForgetProvisioningRequestSchema)` to create a new message.
  */
 export const ForgetProvisioningRequestSchema: GenMessage<ForgetProvisioningRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 13);
+  messageDesc(file_opendeskphone_v1_provisioning, 14);
 
 /**
  * @generated from message opendeskphone.v1.ForgetProvisioningResponse
@@ -315,7 +363,7 @@ export type ForgetProvisioningResponse = Message<"opendeskphone.v1.ForgetProvisi
  * Use `create(ForgetProvisioningResponseSchema)` to create a new message.
  */
 export const ForgetProvisioningResponseSchema: GenMessage<ForgetProvisioningResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 14);
+  messageDesc(file_opendeskphone_v1_provisioning, 15);
 
 /**
  * @generated from message opendeskphone.v1.SkipProvisioningRequest
@@ -328,7 +376,7 @@ export type SkipProvisioningRequest = Message<"opendeskphone.v1.SkipProvisioning
  * Use `create(SkipProvisioningRequestSchema)` to create a new message.
  */
 export const SkipProvisioningRequestSchema: GenMessage<SkipProvisioningRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 15);
+  messageDesc(file_opendeskphone_v1_provisioning, 16);
 
 /**
  * @generated from message opendeskphone.v1.SkipProvisioningResponse
@@ -341,7 +389,51 @@ export type SkipProvisioningResponse = Message<"opendeskphone.v1.SkipProvisionin
  * Use `create(SkipProvisioningResponseSchema)` to create a new message.
  */
 export const SkipProvisioningResponseSchema: GenMessage<SkipProvisioningResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_provisioning, 16);
+  messageDesc(file_opendeskphone_v1_provisioning, 17);
+
+/**
+ * @generated from message opendeskphone.v1.SetSatelliteRequest
+ */
+export type SetSatelliteRequest = Message<"opendeskphone.v1.SetSatelliteRequest"> & {
+  /**
+   * An https URL.  Empty: clear the URL and the credentials.
+   *
+   * @generated from field: string url = 1;
+   */
+  url: string;
+
+  /**
+   * PEM text: the phone's certificate, the certificate's private key, and
+   * the server's certificate.  Unset: keep the stored credentials.
+   *
+   * @generated from field: optional string credentials = 2;
+   */
+  credentials?: string | undefined;
+};
+
+/**
+ * Describes the message opendeskphone.v1.SetSatelliteRequest.
+ * Use `create(SetSatelliteRequestSchema)` to create a new message.
+ */
+export const SetSatelliteRequestSchema: GenMessage<SetSatelliteRequest> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_provisioning, 18);
+
+/**
+ * @generated from message opendeskphone.v1.SetSatelliteResponse
+ */
+export type SetSatelliteResponse = Message<"opendeskphone.v1.SetSatelliteResponse"> & {
+  /**
+   * @generated from field: opendeskphone.v1.Satellite satellite = 1;
+   */
+  satellite?: Satellite | undefined;
+};
+
+/**
+ * Describes the message opendeskphone.v1.SetSatelliteResponse.
+ * Use `create(SetSatelliteResponseSchema)` to create a new message.
+ */
+export const SetSatelliteResponseSchema: GenMessage<SetSatelliteResponse> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_provisioning, 19);
 
 /**
  * @generated from enum opendeskphone.v1.ProvisionPhase
@@ -454,6 +546,46 @@ export const DiscoverySourceSchema: GenEnum<DiscoverySource> = /*@__PURE__*/
   enumDesc(file_opendeskphone_v1_provisioning, 1);
 
 /**
+ * @generated from enum opendeskphone.v1.SatellitePhase
+ */
+export enum SatellitePhase {
+  /**
+   * @generated from enum value: SATELLITE_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The URL or the credentials are not set.
+   *
+   * @generated from enum value: SATELLITE_PHASE_OFF = 1;
+   */
+  OFF = 1,
+
+  /**
+   * The phone reaches the server directly, or is still trying to.
+   *
+   * @generated from enum value: SATELLITE_PHASE_STANDBY = 2;
+   */
+  STANDBY = 2,
+
+  /**
+   * @generated from enum value: SATELLITE_PHASE_CONNECTING = 3;
+   */
+  CONNECTING = 3,
+
+  /**
+   * @generated from enum value: SATELLITE_PHASE_CONNECTED = 4;
+   */
+  CONNECTED = 4,
+}
+
+/**
+ * Describes the enum opendeskphone.v1.SatellitePhase.
+ */
+export const SatellitePhaseSchema: GenEnum<SatellitePhase> = /*@__PURE__*/
+  enumDesc(file_opendeskphone_v1_provisioning, 2);
+
+/**
  * @generated from service opendeskphone.v1.ProvisioningService
  */
 export const ProvisioningService: GenService<{
@@ -512,6 +644,16 @@ export const ProvisioningService: GenService<{
     methodKind: "unary";
     input: typeof SkipProvisioningRequestSchema;
     output: typeof SkipProvisioningResponseSchema;
+  },
+  /**
+   * Unimplemented on devices whose status has no `satellite`.
+   *
+   * @generated from rpc opendeskphone.v1.ProvisioningService.SetSatellite
+   */
+  setSatellite: {
+    methodKind: "unary";
+    input: typeof SetSatelliteRequestSchema;
+    output: typeof SetSatelliteResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_opendeskphone_v1_provisioning, 0);

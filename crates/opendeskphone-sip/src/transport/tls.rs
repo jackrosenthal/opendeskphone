@@ -8,6 +8,7 @@
 //! the stack through its in-memory channel transport, using the stack's
 //! own stream framing.
 
+use super::tokio::StackStream;
 use crate::config::TlsConfig;
 use alloc::boxed::Box;
 use alloc::format;
@@ -21,9 +22,8 @@ use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::time_provider::DefaultTimeProvider;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio_rustls::client::TlsStream as RustlsStream;
 
 static POLICY: OnceLock<Mutex<TlsConfig>> = OnceLock::new();
 
@@ -86,15 +86,15 @@ pub async fn connect(
     policy: &TlsConfig,
     server_name: &str,
     addr: SocketAddr,
-) -> Result<Stream, String> {
+) -> Result<impl TlsStream, String> {
     let cc = client_config(policy)?;
-    let tcp = tokio::time::timeout(std::time::Duration::from_secs(10), TcpStream::connect(addr))
-        .await
-        .map_err(|_| format!("connecting to {addr} timed out"))?
-        .map_err(|e| format!("cannot connect to {addr}: {e}"))?;
-    let _ = tcp.set_nodelay(true);
-    super::tokio::mark(&tcp);
-    let local = tcp.local_addr().map_err(|e| e.to_string())?;
+    let (tcp, local) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        super::tokio::connect(addr),
+    )
+    .await
+    .map_err(|_| format!("connecting to {addr} timed out"))?
+    .map_err(|e| format!("cannot connect to {addr}: {e}"))?;
     let name = if server_name.is_empty() {
         ServerName::IpAddress(addr.ip().into())
     } else {
@@ -108,43 +108,7 @@ pub async fn connect(
     .await
     .map_err(|_| "the TLS handshake timed out".to_string())?
     .map_err(|e| format!("TLS handshake with {addr} failed: {e}"))?;
-    let (r, w) = tokio::io::split(tls);
-    Ok(Stream {
-        read: tokio::sync::Mutex::new(r),
-        write: tokio::sync::Mutex::new(w),
-        local,
-    })
-}
-
-/// An established TLS connection.
-pub struct Stream {
-    read: tokio::sync::Mutex<ReadHalf<RustlsStream<TcpStream>>>,
-    write: tokio::sync::Mutex<WriteHalf<RustlsStream<TcpStream>>>,
-    local: SocketAddr,
-}
-
-#[async_trait::async_trait]
-impl TlsStream for Stream {
-    async fn recv(&self) -> rsipstack::Result<Vec<u8>> {
-        let mut buf = vec![0u8; 4096];
-        let n = self.read.lock().await.read(&mut buf).await.map_err(err)?;
-        buf.truncate(n);
-        Ok(buf)
-    }
-
-    async fn send_all(&self, data: Vec<u8>) -> rsipstack::Result<()> {
-        let mut w = self.write.lock().await;
-        w.write_all(&data).await.map_err(err)?;
-        w.flush().await.map_err(err)
-    }
-
-    async fn shutdown(&self) -> rsipstack::Result<()> {
-        self.write.lock().await.shutdown().await.map_err(err)
-    }
-
-    fn local_addr(&self) -> rsipstack::Result<SocketAddr> {
-        Ok(self.local)
-    }
+    Ok(StackStream::new(Box::new(tls), local))
 }
 
 /// Accepts SIP over TLS on `bind` and feeds the connections to the stack.

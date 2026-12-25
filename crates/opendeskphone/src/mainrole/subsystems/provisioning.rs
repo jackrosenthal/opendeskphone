@@ -2,7 +2,7 @@
 //! configuration sink in `telephony`: the files the configuration names,
 //! and the discovery inputs (DHCP option 66 and mDNS), kept current.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use log::info;
@@ -10,7 +10,9 @@ use opendeskphone_config::nvstore::Provisioning as SavedProvisioning;
 use opendeskphone_config::{Config, Nvdata};
 use opendeskphone_dpma::resources::{Files, Kind, Resource, Wanted};
 use opendeskphone_dpma::{DpmaHandle, discovery};
-use opendeskphone_state::{DiscoveredServer, DiscoverySource, ProvisionPhase, Provisioning, Topic};
+use opendeskphone_state::{
+    Command, DiscoveredServer, DiscoverySource, ProvisionPhase, Provisioning, Topic,
+};
 use tokio::sync::watch;
 
 use super::net::NetHandle;
@@ -97,8 +99,8 @@ pub fn downloads(
     config: super::SharedConfig,
 ) -> opendeskphone_dpma::fetch::TokioNet {
     use opendeskphone_dpma::fetch::{TokioNet, Trust};
-    use std::net::{SocketAddr, ToSocketAddrs};
-    let (runtime, net) = (tokio::runtime::Handle::current(), net.clone());
+    use std::net::ToSocketAddrs;
+    let (runtime, tunnel, net) = (tokio::runtime::Handle::current(), net.clone(), net.clone());
     TokioNet::with_lookup(Box::new(move |host, port| {
         let Some(resolver) = net.resolver() else {
             return (host, port)
@@ -113,6 +115,16 @@ pub fn downloads(
             .first()
             .map(|ip| SocketAddr::new(*ip, port))
             .ok_or_else(|| std::io::Error::other("no address"))
+    }))
+    .with_tunnel(Box::new({
+        let net = tunnel.clone();
+        move |host, port| {
+            let (tunnel, host) = (net.satellite().tunnel()?, host.to_owned());
+            Some(Box::pin(async move {
+                let io = tunnel.connect(&host, port).await?;
+                Ok(Box::new(io) as Box<dyn opendeskphone_dpma::fetch::Io>)
+            }))
+        }
     }))
     .with_trust(Box::new(move || {
         let store = config.lock().unwrap();
@@ -150,29 +162,39 @@ fn announced(s: &opendeskphone_net::mdns::Service) -> Option<DiscoveredServer> {
 /// is reported only once SIP (`sip_address`, from
 /// [`opendeskphone_sip::SipHandle::address`]) has it, so the client's
 /// messages leave from it.
+///
+/// The satellite tunnel is such another network, whose one server is the
+/// tunnel's.  The client starts with that server if the phone has none.
 pub async fn feed_discovery(
     ctx: Context,
     net: NetHandle,
     dpma: DpmaHandle,
-    mut sip_address: watch::Receiver<IpAddr>,
+    mut sip_address: watch::Receiver<SocketAddr>,
 ) {
     let sub = ctx.store.subscribe([Topic::Network, Topic::Provisioning]);
     let mut mdns: Vec<DiscoveredServer> = Vec::new();
     let mut told: Option<(bool, Option<String>, Vec<DiscoveredServer>)> = None;
-    let mut told_address: Option<std::net::Ipv4Addr> = None;
+    let mut told_address: Option<(IpAddr, Option<u16>)> = None;
+    let mut offered = false;
     let mut browse_at = tokio::time::Instant::now();
     loop {
-        let (address, option66) = if ctx.sim {
+        let tunnel = net.satellite().tunnel();
+        // The tunnel's address may be one that the phone also has or had.
+        let (address, option66) = if let Some(t) = &tunnel {
+            (Some((t.address(), Some(t.sip_port()))), None)
+        } else if ctx.sim {
             (None, None)
         } else {
             ctx.store.read::<opendeskphone_state::Network, _>(|n| {
                 (
-                    n.ipv4.address,
+                    n.ipv4.address.map(|a| (a.into(), None)),
                     Some(n.dhcp_tftp_server.clone()).filter(|s| !s.is_empty()),
                 )
             })
         };
-        if address.is_some_and(|a| *sip_address.borrow_and_update() != IpAddr::V4(a)) {
+        let sip = *sip_address.borrow_and_update();
+        if address.is_some_and(|(ip, port)| ip != sip.ip() || port.is_some_and(|p| p != sip.port()))
+        {
             tokio::select! {
                 _ = sub.changed() => {}
                 Ok(()) = sip_address.changed() => {}
@@ -186,8 +208,12 @@ pub async fn feed_discovery(
         let moved = address != told_address;
         if moved {
             mdns.clear();
+            offered = false;
         }
-        let browse = up && !ctx.sim && (moved || (waiting && now >= browse_at));
+        if let Some(t) = &tunnel {
+            mdns = Vec::from_iter(discovery::announced("", Some(t.server()), "", 0));
+        }
+        let browse = up && !ctx.sim && tunnel.is_none() && (moved || (waiting && now >= browse_at));
         let report = (up, option66, mdns.clone());
         if up && moved && told.as_ref().is_some_and(|t| t.0) {
             info!("dpma: the phone's address changed; the session starts over");
@@ -198,6 +224,17 @@ pub async fn feed_discovery(
         if told.as_ref() != Some(&report) {
             dpma.network(report.0, report.1.clone(), report.2.clone());
             told = Some(report);
+        }
+        if waiting
+            && !offered
+            && let Some(t) = &tunnel
+        {
+            offered = true;
+            let start = Command::StartProvisioning {
+                server: Some(t.server().to_owned()),
+            };
+            ctx.store.post(start);
+            continue;
         }
         if browse {
             let found: Vec<DiscoveredServer> = net
@@ -216,7 +253,7 @@ pub async fn feed_discovery(
         }
         tokio::select! {
             _ = sub.changed() => {}
-            _ = tokio::time::sleep_until(browse_at), if waiting && up && !ctx.sim => {}
+            _ = tokio::time::sleep_until(browse_at), if waiting && up && !ctx.sim && tunnel.is_none() => {}
         }
     }
 }
@@ -412,7 +449,7 @@ pub fn start_discovery(
     ctx: &Context,
     net: &NetHandle,
     dpma: &DpmaHandle,
-    sip_address: watch::Receiver<IpAddr>,
+    sip_address: watch::Receiver<SocketAddr>,
 ) {
     tokio::spawn(feed_discovery(
         ctx.clone(),

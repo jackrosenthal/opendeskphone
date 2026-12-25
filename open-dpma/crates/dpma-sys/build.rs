@@ -254,6 +254,7 @@ const FUNCTIONS: &[&str] = &[
     "ast_vm_msg_play",
     // PJSIP and sorcery
     "ast_sip_get_sorcery",
+    "ast_sip_get_transport_states",
     "ast_sip_default_outbound_endpoint",
     "ast_sip_for_each_aor",
     "ast_sip_register_endpoint_identifier",
@@ -307,6 +308,7 @@ const VARS: &[&str] = &[
 /// these refer to come along.
 const TYPES: &[&str] = &[
     "ast_module_info",
+    "ast_sip_transport_state",
     "ast_module_load_result",
     "ast_module_load_priority",
     "ast_module_flags",

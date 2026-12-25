@@ -10,6 +10,8 @@ service ProvisioningService {
   rpc Reprovision(ReprovisionRequest) returns (ReprovisionResponse);
   rpc ForgetProvisioning(ForgetProvisioningRequest) returns (ForgetProvisioningResponse);
   rpc SkipProvisioning(SkipProvisioningRequest) returns (SkipProvisioningResponse);
+  // Unimplemented on devices whose status has no `satellite`.
+  rpc SetSatellite(SetSatelliteRequest) returns (SetSatelliteResponse);
 }
 
 enum ProvisionPhase {
@@ -63,6 +65,28 @@ message ProvisioningStatus {
   string config_md5 = 10;
   string offered_firmware = 11;
   uint64 last_success_unix = 12;
+  // Unset on devices without satellite mode.
+  Satellite satellite = 13;
+}
+
+enum SatellitePhase {
+  SATELLITE_PHASE_UNSPECIFIED = 0;
+  // The URL or the credentials are not set.
+  SATELLITE_PHASE_OFF = 1;
+  // The phone reaches the server directly, or is still trying to.
+  SATELLITE_PHASE_STANDBY = 2;
+  SATELLITE_PHASE_CONNECTING = 3;
+  SATELLITE_PHASE_CONNECTED = 4;
+}
+
+// The encrypted tunnel to a server on another network.
+message Satellite {
+  SatellitePhase phase = 1;
+  // Why the last attempt failed or the tunnel closed.
+  string error = 2;
+  string url = 3;
+  bool has_credentials = 4;
+  bool locked = 5;
 }
 
 message GetProvisioningRequest {}
@@ -102,3 +126,15 @@ message ForgetProvisioningResponse {}
 message SkipProvisioningRequest {}
 
 message SkipProvisioningResponse {}
+
+message SetSatelliteRequest {
+  // An https URL.  Empty: clear the URL and the credentials.
+  string url = 1;
+  // PEM text: the phone's certificate, the certificate's private key, and
+  // the server's certificate.  Unset: keep the stored credentials.
+  optional string credentials = 2;
+}
+
+message SetSatelliteResponse {
+  Satellite satellite = 1;
+}

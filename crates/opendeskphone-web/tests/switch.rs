@@ -907,6 +907,101 @@ async fn mcp_password() {
 }
 
 #[tokio::test]
+async fn satellite() {
+    use opendeskphone_satellite::credentials::Identity;
+    const URL: &str = "provisioning.satellite.url";
+    const CREDENTIALS: &str = "provisioning.satellite.credentials";
+
+    let p = phone(|_| {}).await;
+    let s = assert_open(p.addr).await;
+    let call = |method: &'static str, body: Value| {
+        let (addr, s) = (p.addr, &s);
+        async move {
+            let path = format!("/opendeskphone.v1.{method}");
+            post(addr, Some(s), &path, body).await
+        }
+    };
+    let set = |body| call("ProvisioningService/SetSatellite", body);
+    let stored = |path: &str| p.config.lock().unwrap().get(path).unwrap_or_default();
+    let server = Identity::generate("server").unwrap();
+    let pem = Identity::generate("phone")
+        .unwrap()
+        .credentials_pem(&server);
+    let secret = pem.lines().nth(1).unwrap();
+
+    for (bad, message) in [
+        (
+            json!({ "url": "http://pbx.example.com/", "credentials": pem }),
+            "Invalid URL: the URL must start with https://.",
+        ),
+        (
+            json!({ "url": "https://pbx.example.com/", "credentials": server.to_pem() }),
+            "Invalid credentials: 1 certificate(s) instead of two, the phone's and the server's.",
+        ),
+    ] {
+        let r = set(bad).await.json();
+        assert_eq!(r["code"], "invalid_argument");
+        assert_eq!(r["message"], message);
+    }
+    assert_eq!((stored(URL), stored(CREDENTIALS)), Default::default());
+
+    let r = set(json!({ "url": " https://pbx.example.com/a ", "credentials": pem })).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(!r.text().contains(secret));
+    assert_eq!(
+        r.json()["satellite"],
+        json!({ "phase": "SATELLITE_PHASE_OFF", "url": "https://pbx.example.com/a", "hasCredentials": true })
+    );
+    assert_eq!(stored(CREDENTIALS), pem);
+
+    // Without credentials, the stored ones stay.
+    set(json!({ "url": "https://pbx.example.com/b" })).await;
+    assert_eq!(stored(URL), "https://pbx.example.com/b");
+    assert_eq!(stored(CREDENTIALS), pem);
+
+    p.store.update::<opendeskphone_state::Network, _>(|n| {
+        n.satellite = opendeskphone_state::Satellite {
+            phase: opendeskphone_state::SatellitePhase::Connecting,
+            error: "timed out".into(),
+        }
+    });
+    for (method, body) in [
+        ("ProvisioningService/GetProvisioning", json!({})),
+        ("StatusService/GetStatus", json!({})),
+        (
+            "ConfigService/ListSettings",
+            json!({ "prefix": "provisioning.satellite" }),
+        ),
+    ] {
+        let r = call(method, body).await;
+        assert!(r.text().contains("https://pbx.example.com/b"), "{method}");
+        assert!(!r.text().contains(secret), "{method}");
+    }
+    let r = call("ProvisioningService/GetProvisioning", json!({})).await;
+    assert_eq!(
+        r.json()["status"]["satellite"],
+        json!({ "phase": "SATELLITE_PHASE_CONNECTING", "error": "timed out", "url": "https://pbx.example.com/b", "hasCredentials": true })
+    );
+
+    // Cleared, over the server's values too, unless they are locked.
+    let provisioned = [
+        (URL, "https://pbx.example.com/c"),
+        (CREDENTIALS, pem.as_str()),
+    ];
+    p.provision(&provisioned, &[]);
+    let r = set(json!({ "url": "" })).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!((stored(URL), stored(CREDENTIALS)), Default::default());
+
+    p.provision(&provisioned, &[CREDENTIALS]);
+    let r = set(json!({ "url": "https://pbx.example.com/d" })).await;
+    assert_eq!(r.json()["code"], "failed_precondition");
+    assert_eq!(stored(URL), "");
+    let r = call("ProvisioningService/GetProvisioning", json!({})).await;
+    assert_eq!(r.json()["status"]["satellite"]["locked"], true);
+}
+
+#[tokio::test]
 async fn mcp_tools() {
     let p = phone(|c| {
         c.set_provisioned(phone_config(&[MCP_ON], &[]).unwrap());

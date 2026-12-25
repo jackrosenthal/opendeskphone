@@ -35,6 +35,7 @@ members = [
     "crates/opendeskphone-platform",
     "crates/opendeskphone-prompts",
     "crates/opendeskphone-recovery",
+    "crates/opendeskphone-satellite",
     "crates/opendeskphone-sip",
     "crates/opendeskphone-sip-core",
     "crates/opendeskphone-srtp",

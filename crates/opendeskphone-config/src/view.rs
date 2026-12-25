@@ -763,6 +763,34 @@ impl Config {
         )
     }
 
+    /// The https: URL of the satellite tunnel to the DPMA server; empty when
+    /// the phone has none.
+    pub fn satellite_url(&self) -> Resolved<String> {
+        self.resolved(
+            "provisioning.satellite.url",
+            self.effective()
+                .provisioning
+                .satellite
+                .url
+                .clone()
+                .unwrap_or_default(),
+        )
+    }
+
+    /// The PEM text of the satellite tunnel's certificates and key; empty
+    /// when the phone has none.
+    pub fn satellite_credentials(&self) -> Resolved<String> {
+        self.resolved(
+            "provisioning.satellite.credentials",
+            self.effective()
+                .provisioning
+                .satellite
+                .credentials
+                .clone()
+                .unwrap_or_default(),
+        )
+    }
+
     /// Whether the serial console has UART A (default off).  When off, the
     /// UART belongs to the EHS headset adapter (`audio.ehs`).
     pub fn serial_console(&self) -> Resolved<bool> {

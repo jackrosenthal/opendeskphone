@@ -16,7 +16,11 @@ import {
   WifiSecurity,
   WifiState,
 } from "../gen/opendeskphone/v1/network_pb";
-import { DiscoverySource, ProvisionPhase } from "../gen/opendeskphone/v1/provisioning_pb";
+import {
+  DiscoverySource,
+  ProvisionPhase,
+  SatellitePhase,
+} from "../gen/opendeskphone/v1/provisioning_pb";
 import { StorageFault, Subsystem, SystemPhase } from "../gen/opendeskphone/v1/status_pb";
 
 type Names = Record<string | number, string>;
@@ -159,6 +163,13 @@ export const provisionPhaseNames: Names = {
   [ProvisionPhase.PROVISIONED]: "Provisioned",
   [ProvisionPhase.STANDALONE]: "Standalone",
   [ProvisionPhase.FAILED]: "Failed",
+};
+
+export const satellitePhaseNames: Names = {
+  [SatellitePhase.OFF]: "Off",
+  [SatellitePhase.STANDBY]: "Standby",
+  [SatellitePhase.CONNECTING]: "Connecting",
+  [SatellitePhase.CONNECTED]: "Connected",
 };
 
 export const updatePhaseNames: Names = {

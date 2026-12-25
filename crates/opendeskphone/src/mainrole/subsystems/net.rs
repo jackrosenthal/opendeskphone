@@ -147,9 +147,14 @@ pub struct NetHandle {
     tx: mpsc::Sender<Cmd>,
     resolver: Arc<std::sync::Mutex<Option<opendeskphone_net::Resolver>>>,
     qos: Arc<std::sync::Mutex<opendeskphone_net::QosMarks>>,
+    satellite: super::satellite::Satellite,
 }
 
 impl NetHandle {
+    pub fn satellite(&self) -> &super::satellite::Satellite {
+        &self.satellite
+    }
+
     /// The DSCP and 802.1p values for SIP and RTP sockets in force now
     /// (configuration, overridden by the switch's LLDP-MED policy).  Apply
     /// them with `opendeskphone_net::qos::mark_socket`.
@@ -250,6 +255,7 @@ pub fn start_with_fallback(
         tx,
         resolver: Arc::new(std::sync::Mutex::new(None)),
         qos: Arc::new(std::sync::Mutex::new(opendeskphone_net::QosMarks::default())),
+        satellite: Default::default(),
     };
 
     if ctx.sim {
@@ -824,6 +830,7 @@ async fn run(
         tx,
         resolver: resolver_slot,
         qos: qos_slot,
+        satellite: _,
     } = handle;
     // This task must not keep its own command channel open.
     drop(tx);

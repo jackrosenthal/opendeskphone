@@ -32,7 +32,7 @@ enum Request {
 pub struct SipHandle {
     tx: mpsc::UnboundedSender<Request>,
     local_port: u16,
-    address: Arc<watch::Sender<IpAddr>>,
+    address: Arc<watch::Sender<SocketAddr>>,
 }
 
 impl SipHandle {
@@ -45,14 +45,15 @@ impl SipHandle {
     /// Accounts that did not change keep their registrations, unless the
     /// address changed.
     pub fn reconfigure(&self, cfg: SipConfig) {
-        let ip = cfg.local_ip;
+        let address = signaling_address(&cfg, self.local_port);
         let _ = self.tx.send(Request::Reconfigure(Box::new(cfg)));
-        self.address.send_replace(ip);
+        self.address.send_replace(address);
     }
 
-    /// The address of the configuration last given to the service.  A
+    /// The address, for SIP over UDP, of the configuration last given to the
+    /// service.  A
     /// MESSAGE sent once a new address shows here goes out from it.
-    pub fn address(&self) -> watch::Receiver<IpAddr> {
+    pub fn address(&self) -> watch::Receiver<SocketAddr> {
         self.address.subscribe()
     }
 
@@ -113,6 +114,10 @@ impl MessageLink for SipMessages {
     }
 }
 
+fn signaling_address(cfg: &SipConfig, bound: u16) -> SocketAddr {
+    SocketAddr::new(cfg.local_ip, cfg.lent_ports.map_or(bound, |l| l.sip))
+}
+
 /// Starts the SIP service on the current tokio runtime.
 pub async fn start(
     store: Store,
@@ -149,7 +154,10 @@ pub async fn start(
         udp: socket,
         udp_on: Arc::new(true.into()),
     });
-    let udp = transports.udp_transport(cfg.local_ip, local_port).await?;
+    let external = signaling_address(&cfg, local_port);
+    let udp = transports
+        .udp_transport(external.ip(), external.port())
+        .await?;
     let ua = PhoneUa::new(cfg.ua_config(), local_port, transports, resolver);
     let inner = ua.endpoint().inner.clone();
     inner.transport_layer.add_transport(udp.into());
@@ -170,7 +178,7 @@ pub async fn start(
             }
         });
     }
-    let address = Arc::new(watch::Sender::new(cfg.local_ip));
+    let address = Arc::new(watch::Sender::new(external));
     // The user agent's jobs are all polled from this one task, so tokio's
     // per-task budget would starve the later ones and spin the task.
     tokio::spawn(tokio::task::unconstrained(async move {

@@ -500,7 +500,12 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     })
 }
 
-async fn resolve(net: Option<&NetHandle>, host: &str, port: u16) -> Result<SocketAddr, String> {
+/// Resolves `host` on the phone's network.
+pub(super) async fn resolve(
+    net: Option<&NetHandle>,
+    host: &str,
+    port: u16,
+) -> Result<SocketAddr, String> {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Ok(SocketAddr::new(ip, port));
     }
@@ -567,22 +572,30 @@ async fn once(
     }
     head.push_str(&format!("Content-Length: {}\r\n\r\n", request.body.len()));
 
-    let addr = resolve(net, &url.host, url.port).await?;
-    let tcp = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr))
+    let tunnel = net.and_then(|n| n.satellite().tunnel());
+    let connect = async {
+        if let Some(t) = tunnel {
+            return t.connect(&url.host, url.port).await;
+        }
+        let addr = resolve(net, &url.host, url.port).await?;
+        let tcp = TcpStream::connect(addr)
+            .await
+            .map_err(|e| format!("{addr}: {e}"))?;
+        let _ = tcp.set_nodelay(true);
+        Ok(Box::new(tcp) as opendeskphone_satellite::BoxIo)
+    };
+    let tcp = tokio::time::timeout(CONNECT_TIMEOUT, connect)
         .await
-        .map_err(|_| format!("connecting to {addr} timed out"))?
-        .map_err(|e| format!("{addr}: {e}"))?;
-    let _ = tcp.set_nodelay(true);
+        .map_err(|_| format!("connecting to {} timed out", url.host))??;
     let run = async {
         if url.tls {
             use tokio_rustls::rustls::pki_types::ServerName;
             let config = opendeskphone_sip::tls::client_config(tls)?;
-            let name = ServerName::try_from(url.host.clone())
-                .unwrap_or(ServerName::IpAddress(addr.ip().into()));
+            let name = ServerName::try_from(url.host.clone()).map_err(|e| e.to_string())?;
             let mut tls = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config))
                 .connect(name, tcp)
                 .await
-                .map_err(|e| format!("TLS handshake with {addr} failed: {e}"))?;
+                .map_err(|e| format!("TLS handshake with {} failed: {e}", url.host))?;
             let reply = exchange(&mut tls, method, &head, &request.body).await;
             let _ = tls.shutdown().await;
             reply

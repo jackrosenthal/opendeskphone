@@ -24,6 +24,7 @@ pub mod method_api;
 pub mod phone_main;
 pub mod pjsip;
 pub mod request;
+pub mod satellite;
 pub mod server_config;
 pub mod session;
 pub mod settings_cli;
@@ -119,6 +120,7 @@ fn load_config() -> Result<(), ()> {
 /// here they are always unloaded.)
 fn unload_components(full: Option<Full>) {
     phone_main::stop();
+    satellite::stop();
     avahi::stop();
     ami::sched_destroy();
     firmware::unload();
@@ -181,6 +183,7 @@ fn load_full() -> Result<Full, ()> {
     let mut cmds = users::cli::commands();
     cmds.extend(users::status::commands());
     cmds.extend(translation::commands());
+    cmds.extend(satellite::commands());
     let cli = CliGroup::register(&cmds);
     manager::register(
         ACTION_RECONFIGURE,
@@ -209,6 +212,7 @@ fn load_full() -> Result<Full, ()> {
     let _ = method_api::load();
     ami::register_actions();
     avahi::start();
+    satellite::sync();
     if phone_main::start().is_err() {
         dpma_log!("Unable to start phone_main() thread");
         return fail("Failed to start DPMA thread");
@@ -221,7 +225,7 @@ fn load_full() -> Result<Full, ()> {
     })
 }
 
-/// Forwards what `dpma-proto` logs through the `log` crate to Asterisk:
+/// Forwards what `dpma-proto` and `opendeskphone-satellite` log through the `log` crate to Asterisk:
 /// warnings and errors at the module's custom `DPMA` level, and debug
 /// messages as `ast_debug`.
 struct AsteriskLogger;
@@ -231,7 +235,9 @@ static LOGGER: AsteriskLogger = AsteriskLogger;
 impl log::Log for AsteriskLogger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
         // Other crates (the mDNS library, for one) use `log` too.
-        metadata.target().starts_with("dpma_proto")
+        ["dpma_proto", "opendeskphone_satellite"]
+            .iter()
+            .any(|t| metadata.target().starts_with(t))
     }
 
     fn log(&self, record: &log::Record) {
@@ -353,6 +359,7 @@ unsafe extern "C" fn reload_module() -> c_int {
         failed |= session::reload(CONFIG_FILE.as_bytes()).is_err();
         failed |= firmware::reload().is_err();
         avahi::reload();
+        satellite::sync();
         let _ = phone_main::start();
         c_int::from(failed)
     })

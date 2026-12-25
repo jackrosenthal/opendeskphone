@@ -52,6 +52,7 @@ pub mod paging;
 pub mod provisioning;
 pub mod remote;
 pub mod ringtones;
+pub mod satellite;
 pub mod store_writer;
 pub mod syslog;
 pub mod system;

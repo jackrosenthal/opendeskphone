@@ -76,6 +76,113 @@ Reconfiguring a phone whose address the server does not know fails with `Phone .
 
 `digium_phones reconfigure all` is cheap: a phone downloads the configuration only after a change.
 
+## Satellite phones
+
+A satellite phone is a phone that reaches the server from another network through an encrypted tunnel.  The tunnel is a WebSocket over HTTPS, through a web proxy in front of Open DPMA, and carries the phone's configuration, calls, and app traffic.  For example, a phone provisioned in the office keeps the same extension when the user takes the phone home.
+
+The phone uses the tunnel only while the server does not answer directly.
+
+### Setup
+
+1. Set the public URL, and turn on the option for each satellite phone:
+
+   ```txt title="open_dpma.txtpb"
+   general {
+     satellite_url: "https://pbx.example.com/satellite"
+   }
+
+   phone {
+     name: "phone101"
+     mac: "000fd3000001"
+     line: "101"
+     satellite: true
+   }
+   ```
+
+2. Configure a web proxy to forward the URL to `satellite_bind`, by default `127.0.0.1:8090`.  The proxy must forward WebSockets, over HTTP/1.1 toward Open DPMA.  The proxy's certificate must be valid for the host name and issued by a certificate authority that the phones trust.
+
+   ```nginx title="nginx"
+   location /satellite {
+       proxy_pass http://127.0.0.1:8090;
+       proxy_http_version 1.1;
+       proxy_set_header Host $host;
+       proxy_set_header Upgrade $http_upgrade;
+       proxy_set_header Connection "upgrade";
+   }
+   ```
+
+   ```txt title="Caddyfile"
+   pbx.example.com {
+       reverse_proxy 127.0.0.1:8090
+   }
+   ```
+
+   ```yaml title="Traefik dynamic configuration"
+   http:
+     routers:
+       satellite:
+         rule: Host(`pbx.example.com`)
+         entryPoints: [websecure]
+         tls:
+           certResolver: letsencrypt
+         service: satellite
+     services:
+       satellite:
+         loadBalancer:
+           servers:
+             - url: http://127.0.0.1:8090
+   ```
+
+   In the Traefik example, `websecure` and `letsencrypt` are names from the static configuration.
+
+3. Run `module reload res_open_dpma.so`, then `digium_phones reconfigure all` while the phones are on the server's network.  Each satellite phone receives the URL and the phone's credentials.
+4. Check `digium_phones show satellites`, which lists the listening address, the SIP address that satellite phones use, and whether each phone is connected.
+
+If a host firewall filters traffic to the Asterisk server, let the phones on the server's network reach the ephemeral UDP ports.  A satellite phone's audio comes from these ports, and calls whose media goes directly between phones need them.  Asterisk needs no NAT settings for satellite phones.
+
+A phone that changes networks registers from a new address, while the old registration stays in Asterisk until it expires.  If an AOR allows one contact, let the new registration take the place of the old one, or Asterisk refuses the phone with `403 Forbidden`:
+
+```ini title="pjsip.conf"
+[101]
+type=aor
+max_contacts=1
+remove_existing=yes
+```
+
+### Credentials by hand
+
+To set up a phone that has never been on the server's network, print the URL and the credentials, and enter both on the phone's [**Provisioning** page](/#phones-away-from-the-servers-network):
+
+```sh
+asterisk -rx "digium_phones satellite credentials phone101"
+```
+
+The credentials contain the phone's private key.  Send them only over a trusted channel.
+
+### Lost phones
+
+When a phone is lost:
+
+1. Run `digium_phones satellite replace phone101`.  An open tunnel closes at once, and the lost phone's credentials stay refused.
+2. Change the SIP passwords of the phone's lines.
+
+Removing `satellite` from a phone also closes the tunnel, once you run `module reload res_open_dpma.so`, but keeps the credentials: when the option is back, the same phone connects again.
+
+### Security
+
+The phone checks the proxy's certificate as a web browser does, and checks Open DPMA by the certificate in the credentials.  Within the proxy's TLS connection, the tunnel is encrypted from the phone to Open DPMA, with the post-quantum algorithms X25519MLKEM768 and ML-DSA-65, so the proxy cannot read the traffic.
+
+A connected satellite phone can reach every address that the Asterisk server can, except the server's loopback interface, as if the phone were on the server's network.  Protect the credentials like those of a VPN.
+
+On the server's network, the phone receives the credentials in the configuration, whose encryption is not post-quantum.  If somebody who records that network's traffic is a threat, enter the [credentials by hand](#credentials-by-hand), and turn the option on only while the phone is on another network.
+
+### Limits
+
+- The ATAs cannot be satellite phones.
+- Multicast pages do not reach satellite phones.
+- A call ends when the phone changes networks.
+- A phone whose address stays the same, e.g., when only the server's network fails, can take up to five minutes to switch to the tunnel.
+
 ## Firmware
 
 ### Update criteria
@@ -188,13 +295,14 @@ In a phone section's name, each character other than a letter, a digit, `.`, or 
 | CLI | `digium_phones show tokens`{ .nowrap } | Each phone section that a phone has claimed: the MAC address, the URI, and the session. |
 | CLI | `digium_phones show phone <name>`{ .nowrap } | The options that the module holds for a phone section. |
 | CLI | `digium_phones show status <name>`{ .nowrap } | The presence states that the phone offers, with the current state marked. |
+| CLI | `digium_phones show satellites`{ .nowrap } | Each [satellite phone](#satellite-phones), and whether the phone is connected. |
 | AMI | `DPMAShowPhones` | One `DPMAShowPhonesList` event per session, with the fields of `show sessions`, the user agent (the phone's model and firmware version), and the phone section.  Requires the `call` authority. |
 
 Poll `DPMAShowPhones` from a monitoring system.  If a phone section that should have a phone has no session with `Configured: 1`, the phone is off, unreachable, or refused.
 
 ## Backups
 
-The module stores state in four families of the Asterisk database:
+The module stores state in five families of the Asterisk database:
 
 | Family | Contents | If lost |
 | --- | --- | --- |
@@ -202,8 +310,9 @@ The module stores state in four families of the Asterisk database:
 | `DigiumPhoneSessions` | The phones' sessions, each with a session password. | Each phone starts a new session with a handshake. |
 | `DigiumPhoneUsers` | For each phone section: the MAC address, the URI, and the session of the phone that claimed the section. | The server cannot reconfigure a phone until the phone contacts the server again. |
 | `OpenDPMATokens` | The key for [configuration tokens](#configuration-tokens), and the phone sections issued a token made with the key. | The phones keep working.  For each phone section, the server accepts a token without the key's values until a phone requests a token for the section. |
+| `OpenDPMASatellite` | The certificates and private keys of the server and of each [satellite phone](#satellite-phones). | Satellite phones cannot connect until each phone gets new credentials, on the server's network or by hand. |
 
-- **Treat database backups as secrets.**  The session passwords in `DigiumPhoneSessions` are encrypted with a passphrase that is the same in every copy of Open DPMA and of the original module, which only prevents casual reading.  The key in `OpenDPMATokens` can mint a configuration token for any phone section.
+- **Treat database backups as secrets.**  The session passwords in `DigiumPhoneSessions` are encrypted with a passphrase that is the same in every copy of Open DPMA and of the original module, which only prevents casual reading.  The key in `OpenDPMATokens` can mint a configuration token for any phone section.  The private keys in `OpenDPMASatellite` let another device connect as a satellite phone.
 - **Back up the module's files with the Asterisk configuration:** `res_digium_phone.conf` or `open_dpma.txtpb`, which contains PINs and the passwords of external lines, the contents of `file_directory`, and the files named by `appserver_certificate` and `phone_ca_file`.
 
 ## Upgrades

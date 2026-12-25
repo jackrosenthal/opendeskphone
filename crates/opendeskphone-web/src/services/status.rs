@@ -52,11 +52,15 @@ pub async fn watch_provisioning(
     sink: Sink<pb::WatchProvisioningResponse>,
 ) -> Result<(), ConnectError> {
     let c = ctx.clone();
-    watch(ctx, Topic::Provisioning, sink, false, move |_| {
-        pb::WatchProvisioningResponse {
+    watch(
+        ctx,
+        [Topic::Provisioning, Topic::Network, Topic::Config],
+        sink,
+        false,
+        move |_| pb::WatchProvisioningResponse {
             status: Some(shared::status::provisioning_status(&c)).into(),
-        }
-    })
+        },
+    )
     .await
 }
 

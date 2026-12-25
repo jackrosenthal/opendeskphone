@@ -10,6 +10,7 @@ pub(crate) mod config;
 mod devices;
 mod host;
 mod mirror;
+mod satellite;
 mod shell;
 mod ssh;
 mod status;
@@ -110,6 +111,7 @@ service!(ProvisioningService {
     shared reprovision(ReprovisionRequest) -> ReprovisionResponse = shared::provisioning::reprovision;
     shared forget_provisioning(ForgetProvisioningRequest) -> ForgetProvisioningResponse = shared::provisioning::forget_provisioning;
     shared skip_provisioning(SkipProvisioningRequest) -> SkipProvisioningResponse = shared::provisioning::skip_provisioning;
+    unary set_satellite(SetSatelliteRequest) -> SetSatelliteResponse = satellite::set_satellite;
 });
 
 service!(AccountsService {

@@ -50,6 +50,11 @@ message General {
   optional string appserver_certificate = 16;
   optional string phone_ca_file = 17;
   optional bool d80_stock_firmware_migration = 18;
+  // The https: URL that satellite phones connect to.  Absent: no satellite
+  // phones.
+  optional string satellite_url = 19;
+  // The address and port that the proxy behind `satellite_url` forwards to.
+  optional string satellite_bind = 20;
 }
 
 enum UserlistAuth {
@@ -104,6 +109,8 @@ message Phone {
   // Setting paths the phone may not change, e.g., "display.brightness".
   repeated string locked = 23;
   StockPhone stock = 24;
+  // The phone may connect to `satellite_url`.
+  optional bool satellite = 25;
 }
 
 // What only the stock firmware reads.

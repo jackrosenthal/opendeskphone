@@ -15,6 +15,7 @@ client = []
 [dependencies]
 opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-config = { path = "../opendeskphone-config" }
+opendeskphone-satellite = { path = "../opendeskphone-satellite" }
 opendeskphone-web-auth = { path = "../opendeskphone-web-auth" }
 opendeskphone-web-services = { path = "../opendeskphone-web-services", features = ["json", "views"] }
 opendeskphone-logs = { path = "../opendeskphone-logs", features = ["json", "views"] }
@@ -61,6 +62,7 @@ brotli = { version = "9", default-features = false, features = ["std"] }
 # The command lines of the examples.
 clap = { version = "4", features = ["derive", "env"] }
 tempfile = "3"
+opendeskphone-satellite = { path = "../opendeskphone-satellite", features = ["server"] }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-util"] }
 buffa = { version = "0.9", default-features = false, features = ["std", "json"] }

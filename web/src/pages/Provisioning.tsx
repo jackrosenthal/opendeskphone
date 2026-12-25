@@ -1,25 +1,34 @@
 import { useMutation } from "@connectrpc/connect-query";
-import { useState } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   Alert,
   Badge,
   Button,
   Card,
   ConfirmButton,
+  Dpma,
   Empty,
   Field,
   Input,
   KeyValue,
   PageHeader,
   Spinner,
+  Textarea,
 } from "../components/ui";
 import {
   DiscoverySource,
   ProvisionPhase,
   ProvisioningService,
+  SatellitePhase,
+  type Satellite,
 } from "../gen/opendeskphone/v1/provisioning_pb";
 import { dateTime } from "../lib/format";
-import { discoverySourceNames, label, provisionPhaseNames } from "../lib/labels";
+import {
+  discoverySourceNames,
+  label,
+  provisionPhaseNames,
+  satellitePhaseNames,
+} from "../lib/labels";
 import { useStatus } from "../lib/status";
 import { ErrorNote } from "./common";
 
@@ -153,6 +162,8 @@ export function Provisioning() {
               <Button onClick={() => skip.mutate({})}>Skip Provisioning</Button>
             </div>
           </Card>
+
+          {p.satellite && <SatelliteCard satellite={p.satellite} />}
         </div>
 
         {p.phase === ProvisionPhase.AWAITING_USER && (
@@ -189,5 +200,121 @@ export function Provisioning() {
         )}
       </div>
     </>
+  );
+}
+
+function SatelliteCard({ satellite }: { satellite: Satellite }) {
+  // Undefined until edited: the field then follows the phone's setting.
+  const [url, setUrl] = useState<string>();
+  const [credentials, setCredentials] = useState("");
+  const [error, setError] = useState<unknown>();
+  const file = useRef<HTMLInputElement>(null);
+  const save = useMutation(ProvisioningService.method.setSatellite, {
+    onSuccess: () => {
+      setError(undefined);
+      setUrl(undefined);
+      setCredentials("");
+    },
+    onError: setError,
+  });
+  const { locked, phase } = satellite;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    save.mutate({
+      url: (url ?? satellite.url).trim(),
+      credentials: credentials.trim() ? credentials : undefined,
+    });
+  }
+
+  return (
+    <Card
+      title="Satellite"
+      actions={
+        <Badge
+          tone={
+            phase === SatellitePhase.CONNECTED
+              ? "green"
+              : phase === SatellitePhase.CONNECTING
+                ? "blue"
+                : "gray"
+          }
+        >
+          {label(satellitePhaseNames, phase, SatellitePhase[phase])}
+        </Badge>
+      }
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Connects to the server through an encrypted tunnel when the phone is away from the
+          server&apos;s network.
+        </p>
+        <ErrorNote error={error} />
+        {satellite.error && <Alert tone="amber">{satellite.error}</Alert>}
+        <Dpma on={locked}>
+          <form onSubmit={submit} className="space-y-4">
+            <Field label="URL">
+              <Input
+                type="url"
+                required
+                placeholder="https://pbx.example.com/"
+                value={url ?? satellite.url}
+                disabled={locked}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Credentials"
+              hint={satellite.hasCredentials && "Leave empty to keep the current credentials."}
+            >
+              <Textarea
+                required={!satellite.hasCredentials}
+                rows={4}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="-----BEGIN CERTIFICATE-----"
+                value={credentials}
+                disabled={locked}
+                onChange={(e) => setCredentials(e.target.value)}
+                className="font-mono"
+              />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" variant="primary" busy={save.isPending} disabled={locked}>
+                Save
+              </Button>
+              <input
+                ref={file}
+                type="file"
+                accept=".pem,.txt,text/plain"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  // Credentials are about 20 KB.
+                  if (f && f.size <= 65536) f.text().then(setCredentials);
+                  else if (f) setError(new Error("File is too large to be credentials."));
+                }}
+              />
+              <Button disabled={locked} onClick={() => file.current?.click()}>
+                Choose File
+              </Button>
+              {(satellite.url || satellite.hasCredentials) &&
+                (locked ? (
+                  <Button disabled>Remove</Button>
+                ) : (
+                  <ConfirmButton
+                    variant="secondary"
+                    label="Remove"
+                    title="Remove the satellite URL and credentials?"
+                    confirmLabel="Remove"
+                    onConfirm={() => save.mutateAsync({ url: "" })}
+                  />
+                ))}
+            </div>
+          </form>
+        </Dpma>
+      </div>
+    </Card>
   );
 }

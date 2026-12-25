@@ -20,6 +20,7 @@ pub mod devtest;
 use dpma_ast::dpma_bytes;
 use dpma_ast::sys;
 use dpma_ast::types::AstChannel;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::RwLock;
 
 /// The config handler (`pjsip_process_lines`) is registered.  Written
@@ -70,6 +71,46 @@ pub fn unload() {
 /// config hook does for res_digium_phone.conf.
 pub fn reload_context() {
     identifier::reload_context();
+}
+
+/// Where Asterisk listens for SIP over UDP, or else over TCP: whether that
+/// is TCP, and the address, which can be a wildcard.
+pub fn listening() -> Option<(bool, SocketAddr)> {
+    use dpma_ast::ao2;
+    // SAFETY: the container and the reference to each object in it are this
+    // function's until dropped; the objects are transport states, whose
+    // `host` does not change and is an address of the family it names.
+    unsafe {
+        let states = sys::ast_sip_get_transport_states();
+        let mut found = Vec::new();
+        for object in ao2::collect(states.cast()) {
+            let state = object.cast::<sys::ast_sip_transport_state>();
+            let host = &(*state).host;
+            let family = i32::from(host.addr.sa_family);
+            let address = if family == libc::AF_INET {
+                let a = &host.ipv4;
+                let ip = IpAddr::from(a.sin_addr.s_addr.to_ne_bytes());
+                Some((ip, a.sin_port))
+            } else if family == libc::AF_INET6 {
+                let a = &host.ipv6;
+                let ip = std::ptr::addr_of!(a.sin6_addr).cast::<[u8; 16]>().read();
+                Some((IpAddr::from(ip), a.sin6_port))
+            } else {
+                None
+            };
+            let tcp = match (*state).type_ {
+                sys::AST_TRANSPORT_UDP => Some(false),
+                sys::AST_TRANSPORT_TCP => Some(true),
+                _ => None,
+            };
+            if let (Some((ip, port)), Some(tcp)) = (address, tcp) {
+                found.push((tcp, SocketAddr::new(ip, u16::from_be(port))));
+            }
+            ao2::cleanup(object);
+        }
+        ao2::cleanup(states);
+        found.into_iter().min()
+    }
 }
 
 /// `dpma_process_config_handlers`, run by every processing pass of the

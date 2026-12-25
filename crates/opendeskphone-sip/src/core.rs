@@ -370,22 +370,25 @@ impl Core {
     }
 
     pub fn local_hostport(&self) -> String {
-        match self.cfg.local_ip {
-            core::net::IpAddr::V4(a) => format!("{a}:{}", self.local_port),
-            core::net::IpAddr::V6(a) => format!("[{a}]:{}", self.local_port),
-        }
+        core::net::SocketAddr::new(self.cfg.local_ip, self.port_for(Transport::Udp)).to_string()
     }
 
     fn local_addr(&self) -> SipAddr {
         SipAddr::from(core::net::SocketAddr::new(
             self.cfg.local_ip,
-            self.local_port,
+            self.port_for(Transport::Udp),
         ))
     }
 
     /// The port peers reach us on over `t`: the listener's for a stream
     /// transport we listen on, else the UDP port.
     pub fn port_for(&self, t: Transport) -> u16 {
+        if let Some(lent) = self.cfg.lent_ports {
+            return match t {
+                Transport::Tls => lent.sips,
+                _ => lent.sip,
+            };
+        }
         match t {
             Transport::Tcp => self.tcp_listening,
             Transport::Tls => self.tls_listening,

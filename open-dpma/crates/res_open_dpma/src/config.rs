@@ -6,6 +6,7 @@ use dpma_ast::config::Category;
 use dpma_ast::log::{LOG_ERROR, LOG_WARNING};
 use dpma_ast::{ast_log, bformat, dpma_log};
 use dpma_proto::config::server as srv;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, RwLock};
 
 /// Authentication flags (shared with the session layer).
@@ -45,6 +46,8 @@ pub const DEFAULT_PORT: &str = "5060";
 pub const DEFAULT_INITIAL_THREADS: u32 = 1;
 pub const DEFAULT_MAX_THREADS: u32 = 4;
 pub const DEFAULT_MESSAGE_DELAY: u32 = 5;
+pub const DEFAULT_SATELLITE_BIND: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 8090);
 
 #[derive(Debug, Clone)]
 pub struct General {
@@ -90,6 +93,10 @@ pub struct General {
     /// Open Desk Phone image, migrate phones that contact the server
     /// running stock firmware (see `crate::d80_migrate`).
     pub d80_stock_firmware_migration: bool,
+    /// Only in open_dpma.txtpb: the URL that satellite phones connect to
+    /// (see `crate::satellite`).
+    pub satellite_url: Option<String>,
+    pub satellite_bind: SocketAddr,
 }
 
 impl General {
@@ -119,6 +126,8 @@ impl General {
             appserver_certificate: Vec::new(),
             phone_ca_file: Vec::new(),
             d80_stock_firmware_migration: true,
+            satellite_url: None,
+            satellite_bind: DEFAULT_SATELLITE_BIND,
         }
     }
 
@@ -272,6 +281,27 @@ pub struct Settings {
     pub file_dir: Vec<u8>,
     pub firmware_package_dir: Vec<u8>,
     pub server_uuid: Vec<u8>,
+}
+
+impl Settings {
+    /// The announced SIP URI of this server; None without an
+    /// `mdns_address`.
+    pub fn sip_url(&self) -> Option<Vec<u8>> {
+        let sep = if self.mdns_transport.is_empty() {
+            ""
+        } else {
+            ";transport="
+        };
+        (!self.mdns_addr.is_empty()).then(|| {
+            bformat!(
+                "sip:proxy@{}:{}{}{}",
+                self.mdns_addr,
+                self.mdns_port,
+                sep,
+                self.mdns_transport
+            )
+        })
+    }
 }
 
 /// `ast_copy_string` into a buffer of `size` bytes: at most `size - 1`
@@ -516,6 +546,42 @@ fn from_txtpb(g: &mut General, t: &srv::General) {
     }
     if let Some(v) = t.d80_stock_firmware_migration {
         g.d80_stock_firmware_migration = v;
+    }
+    if let Some(v) = &t.satellite_url {
+        set_satellite_url(g, v);
+    }
+    if let Some(v) = &t.satellite_bind {
+        set_satellite_bind(g, v);
+    }
+}
+
+fn set_satellite_url(g: &mut General, value: &str) {
+    g.satellite_url = None;
+    if value.trim().is_empty() {
+        return;
+    }
+    match value.parse::<opendeskphone_satellite::Url>() {
+        Ok(url) => g.satellite_url = Some(url.to_string()),
+        Err(e) => ast_log!(
+            LOG_ERROR,
+            "Invalid value '{}' for satellite_url in {}: {}: satellite phones cannot connect",
+            value,
+            crate::server_config::TXTPB_FILE,
+            e
+        ),
+    }
+}
+
+fn set_satellite_bind(g: &mut General, value: &str) {
+    match value.trim().parse() {
+        Ok(bind) => g.satellite_bind = bind,
+        Err(_) => ast_log!(
+            LOG_ERROR,
+            "Invalid value '{}' for satellite_bind in {}: not an IP address and port, e.g., {}",
+            value,
+            crate::server_config::TXTPB_FILE,
+            DEFAULT_SATELLITE_BIND
+        ),
     }
 }
 

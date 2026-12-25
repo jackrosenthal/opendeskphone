@@ -257,12 +257,24 @@ pub struct Watch {
     pub target: String,
 }
 
+/// See [`UaConfig::lent_ports`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LentPorts {
+    /// UDP and TCP.
+    pub sip: u16,
+    /// TLS.
+    pub sips: u16,
+}
+
 /// Everything the user agent needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UaConfig {
     pub user_agent: String,
     /// The phone's address, for Via, Contact, and SDP.
     pub local_ip: IpAddr,
+    /// The ports at `local_ip` for Via and Contact, when another host
+    /// receives for the phone there; else the ports the phone listens on.
+    pub lent_ports: Option<LentPorts>,
     pub accounts: Vec<AccountConfig>,
     pub watch: Vec<Watch>,
     pub tls: TlsConfig,
@@ -308,6 +320,7 @@ impl UaConfig {
         UaConfig {
             user_agent: user_agent.into(),
             local_ip,
+            lent_ports: None,
             accounts: Vec::new(),
             watch: Vec::new(),
             tls: TlsConfig::default(),

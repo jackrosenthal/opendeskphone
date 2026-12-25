@@ -18,7 +18,7 @@ use crate::gfx::Rgb;
 use opendeskphone_hal::Blinker;
 use opendeskphone_state::{
     AccountId, Accounts, BlfState, Blink, LampColor, LampState, LineKeyBinding, Network,
-    Registration, Skin,
+    Registration, SatellitePhase, Skin,
 };
 
 pub(crate) struct Idle;
@@ -133,6 +133,9 @@ pub(crate) fn status_icons(cx: &Cx) -> Vec<(&'static str, u32)> {
     }
     if st.audio.muted {
         v.push(("mute", 0));
+    }
+    if st.network.satellite.phase == SatellitePhase::Connected {
+        v.push(("globe", 0));
     }
     v
 }

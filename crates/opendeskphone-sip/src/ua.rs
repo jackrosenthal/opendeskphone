@@ -2,7 +2,7 @@
 //! what happened.  Each primitive borrows the core for one synchronous
 //! step; the core reports through queues, so nothing re-enters it.
 
-use crate::config::UaConfig;
+use crate::config::{LentPorts, UaConfig};
 use crate::core::{Core, Shared, Streams, shared};
 use crate::jobs::{Mail, Queue};
 use crate::transport::Transports;
@@ -249,14 +249,15 @@ impl<M: RawMutex> Ua<M> {
     /// their registrations, unless the address changed.
     pub async fn reconfigure(&self, cfg: UaConfig) {
         self.with(|c| c.transports.configure(&cfg));
-        self.move_to(cfg.local_ip).await;
+        self.move_to(cfg.local_ip, cfg.lent_ports).await;
         self.with(|c| c.configure(cfg));
     }
 
     /// Moves the user agent to `ip`, keeping the rest of its configuration
     /// as it is when the move completes.
     pub async fn set_address(&self, ip: IpAddr) {
-        self.move_to(ip).await;
+        let lent = self.with(|c| c.cfg.lent_ports);
+        self.move_to(ip, lent).await;
         self.with(|c| {
             let mut cfg = c.cfg.clone();
             cfg.local_ip = ip;
@@ -264,17 +265,17 @@ impl<M: RawMutex> Ua<M> {
         });
     }
 
-    async fn move_to(&self, ip: IpAddr) {
+    async fn move_to(&self, ip: IpAddr, lent: Option<LentPorts>) {
         let (transports, inner, old, port, tcp) = self.with(|c| {
             (
                 c.transports.clone(),
                 c.inner.clone(),
-                c.cfg.local_ip,
-                c.local_port,
-                c.tcp_listening,
+                (c.cfg.local_ip, c.cfg.lent_ports),
+                lent.map_or(c.local_port, |l| l.sip),
+                c.tcp_listening.map(|p| lent.map_or(p, |l| l.sip)),
             )
         });
-        if ip != old {
+        if (ip, lent) != old {
             match transports.readdress(&inner, ip, port, tcp).await {
                 Ok(()) => self.with(|c| c.drop_streams()),
                 Err(e) => log::error!("sip: cannot move to {ip}: {e}"),

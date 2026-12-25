@@ -11,13 +11,20 @@ use crate::{Resolver, Transport};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, Ordering};
+use rsipstack::platform::net::UdpSocket;
+use rsipstack::platform::tls::{TlsClientConfig, TlsConnector, TlsStream};
 use rsipstack::transaction::endpoint::EndpointInnerRef;
+use rsipstack::transport::tls_platform::PlatformTlsConnection;
 use rsipstack::transport::udp::UdpConnection;
 use rsipstack::transport::{SipAddr, SipConnection};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
+use tokio::sync::watch;
 
 /// Applies the network's QoS marking (DSCP, socket priority) to a SIP
 /// socket.  The integrator supplies it from the network subsystem.
@@ -41,6 +48,160 @@ pub(crate) fn mark(socket: &impl std::os::fd::AsFd) {
     let marker = MARKER.lock().unwrap().clone();
     if let Some(m) = marker {
         m(socket.as_fd());
+    }
+}
+
+/// Carries the phone's SIP in place of the phone's network.
+#[async_trait::async_trait]
+pub trait Detour: Send + Sync {
+    /// The phone's address and UDP port at the other end.
+    fn address(&self) -> SocketAddr;
+    async fn send_to(&self, datagram: &[u8], to: SocketAddr) -> Result<(), String>;
+    /// `None`: the detour has ended.
+    async fn recv_from(&self) -> Option<(Vec<u8>, SocketAddr)>;
+    async fn connect(&self, to: SocketAddr) -> Result<Box<dyn Stream>, String>;
+}
+
+/// A connection made by a [`Detour`], or a TCP connection.
+pub trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
+
+static DETOUR: std::sync::LazyLock<watch::Sender<Option<Arc<dyn Detour>>>> =
+    std::sync::LazyLock::new(|| watch::Sender::new(None));
+
+/// Sends all SIP of this process through `detour`, or with `None` over the
+/// network again.  What arrives from the network meanwhile is dropped.
+/// Follow this with a reconfiguration to the detour's address.
+pub fn set_detour(detour: Option<Arc<dyn Detour>>) {
+    DETOUR.send_replace(detour);
+}
+
+fn detour() -> Option<Arc<dyn Detour>> {
+    DETOUR.borrow().clone()
+}
+
+/// Opens a connection to `addr`; returns it with the phone's address.
+pub(crate) async fn connect(addr: SocketAddr) -> Result<(Box<dyn Stream>, SocketAddr), String> {
+    if let Some(d) = detour() {
+        return Ok((d.connect(addr).await?, d.address()));
+    }
+    let tcp = tokio::net::TcpStream::connect(addr)
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = tcp.set_nodelay(true);
+    mark(&tcp);
+    let local = tcp.local_addr().map_err(|e| e.to_string())?;
+    Ok((Box::new(tcp), local))
+}
+
+/// The signaling socket, or the detour in its place.
+struct Udp(Arc<tokio::net::UdpSocket>);
+
+#[async_trait::async_trait]
+impl UdpSocket for Udp {
+    async fn recv_from(&self, buf: &mut [u8]) -> rsipstack::Result<(usize, SocketAddr)> {
+        let mut changes = DETOUR.subscribe();
+        loop {
+            let detour = changes.borrow_and_update().clone();
+            let detoured = async {
+                match &detour {
+                    Some(d) => match d.recv_from().await {
+                        Some(received) => received,
+                        None => core::future::pending().await,
+                    },
+                    None => core::future::pending().await,
+                }
+            };
+            tokio::select! {
+                (datagram, from) = detoured => {
+                    let n = datagram.len().min(buf.len());
+                    buf[..n].copy_from_slice(&datagram[..n]);
+                    return Ok((n, from));
+                }
+                received = UdpSocket::recv_from(&*self.0, buf) => {
+                    if detour.is_none() {
+                        return received;
+                    }
+                }
+                _ = changes.changed() => {}
+            }
+        }
+    }
+
+    async fn send_to(&self, buf: &[u8], addr: SocketAddr) -> rsipstack::Result<usize> {
+        match detour() {
+            Some(d) => d
+                .send_to(buf, addr)
+                .await
+                .map(|()| buf.len())
+                .map_err(rsipstack::Error::Error),
+            None => UdpSocket::send_to(&*self.0, buf, addr).await,
+        }
+    }
+
+    fn local_addr(&self) -> rsipstack::Result<SocketAddr> {
+        Ok(self.0.local_addr()?)
+    }
+}
+
+fn err(e: impl std::fmt::Display) -> rsipstack::Error {
+    rsipstack::Error::Error(e.to_string())
+}
+
+/// A connection for the stack, TLS or not.
+pub(crate) struct StackStream {
+    read: tokio::sync::Mutex<ReadHalf<Box<dyn Stream>>>,
+    write: tokio::sync::Mutex<WriteHalf<Box<dyn Stream>>>,
+    local: SocketAddr,
+}
+
+impl StackStream {
+    pub fn new(stream: Box<dyn Stream>, local: SocketAddr) -> Self {
+        let (read, write) = tokio::io::split(stream);
+        StackStream {
+            read: read.into(),
+            write: write.into(),
+            local,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TlsStream for StackStream {
+    async fn recv(&self) -> rsipstack::Result<Vec<u8>> {
+        let mut buf = vec![0u8; 4096];
+        let n = self.read.lock().await.read(&mut buf).await.map_err(err)?;
+        buf.truncate(n);
+        Ok(buf)
+    }
+
+    async fn send_all(&self, data: Vec<u8>) -> rsipstack::Result<()> {
+        let mut w = self.write.lock().await;
+        w.write_all(&data).await.map_err(err)?;
+        w.flush().await.map_err(err)
+    }
+
+    async fn shutdown(&self) -> rsipstack::Result<()> {
+        self.write.lock().await.shutdown().await.map_err(err)
+    }
+
+    fn local_addr(&self) -> rsipstack::Result<SocketAddr> {
+        Ok(self.local)
+    }
+}
+
+/// Dials TCP for [`Transports::dial`].
+struct TcpConnector;
+
+#[async_trait::async_trait]
+impl TlsConnector for TcpConnector {
+    async fn connect(
+        &self,
+        _: &TlsClientConfig,
+        addr: SocketAddr,
+    ) -> rsipstack::Result<Box<dyn TlsStream>> {
+        let (stream, local) = connect(addr).await.map_err(err)?;
+        Ok(Box::new(StackStream::new(stream, local)))
     }
 }
 
@@ -103,7 +264,7 @@ impl Tokio {
     /// The UDP transport, advertising `ip`.
     pub async fn udp_transport(&self, ip: IpAddr, port: u16) -> Result<UdpConnection, String> {
         super::udp_transport(
-            self.udp.clone(),
+            Arc::new(Udp(self.udp.clone())),
             self.udp_on.clone(),
             SocketAddr::new(ip, port),
         )
@@ -203,20 +364,17 @@ impl Transports for Tokio {
     /// socket, but it uses a connection it is handed.  So the connection
     /// is opened and marked here.
     async fn dial(&self, addr: SocketAddr) -> Option<SipConnection> {
-        let dial = tokio::time::timeout(
-            Duration::from_secs(10),
-            tokio::net::TcpStream::connect(addr),
-        )
-        .await;
-        let Ok(Ok(stream)) = dial else { return None };
-        mark(&stream);
-        let local = stream.local_addr().unwrap_or(addr);
-        let local = SipAddr {
+        static CONNECTOR: std::sync::Once = std::sync::Once::new();
+        CONNECTOR.call_once(|| rsipstack::platform::tls::set_tcp_connector(Arc::new(TcpConnector)));
+        let remote = SipAddr {
             r#type: Some(rsipstack::sip::Transport::Tcp),
-            addr: local.into(),
+            addr: addr.into(),
         };
-        rsipstack::transport::tcp::TcpConnection::from_stream(stream, local, None)
-            .ok()
-            .map(SipConnection::Tcp)
+        let token = rsipstack::platform::CancellationToken::new();
+        let dial = PlatformTlsConnection::connect_tcp(&remote, Some(token));
+        match tokio::time::timeout(Duration::from_secs(10), dial).await {
+            Ok(Ok(c)) => Some(SipConnection::TlsPlatform(c)),
+            _ => None,
+        }
     }
 }

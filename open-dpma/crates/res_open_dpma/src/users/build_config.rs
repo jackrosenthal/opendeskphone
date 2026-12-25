@@ -1874,7 +1874,8 @@ mod devtest {
     }
 
     /// `dpmadev protoconfig <phone> [model]`: the Open Desk Phone
-    /// configuration of a phone, in protobuf text format.
+    /// configuration of a phone, in protobuf text format, without the
+    /// satellite credentials.
     fn protoconfig(a: &CliArgs) -> CliResult {
         if a.argc() < 3 || a.argc() > 4 {
             return CliResult::ShowUsage;
@@ -1886,7 +1887,16 @@ mod devtest {
             g.as_ref()
                 .and_then(|reg| Some((reg, reg.phones.get(&a.argv[2])?)))
                 .map(|(reg, p)| {
-                    let phone = super::super::build_proto::build(reg, p, &dir, model);
+                    let mut phone = super::super::build_proto::build(reg, p, &dir, model);
+                    let satellite = phone
+                        .config
+                        .as_option_mut()
+                        .and_then(|c| c.provisioning.as_option_mut())
+                        .and_then(|p| p.satellite.as_option_mut());
+                    if let Some(s) = satellite {
+                        // They hold a private key.
+                        s.credentials = s.credentials.as_ref().map(|_| "<set>".into());
+                    }
                     buffa::text::encode_to_string_pretty(&phone)
                 })
         };

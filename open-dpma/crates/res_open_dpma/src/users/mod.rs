@@ -230,6 +230,9 @@ pub struct Phone {
     /// Open Desk Phone: `opendeskphone_tone_set`, the name of a tone set, in
     /// lower case.
     pub opendeskphone_tone_set: Vec<u8>,
+    /// Open Desk Phone, only in open_dpma.txtpb: the phone may connect to
+    /// `satellite_url`.
+    pub satellite: bool,
     /// Open Desk Phone: `opendeskphone_palette_file`, the palette file for the
     /// wallpaper.
     pub opendeskphone_palette_file: Vec<u8>,
@@ -429,6 +432,7 @@ impl Phone {
             opendeskphone_idle_softkeys: Vec::new(),
             opendeskphone_theme: Vec::new(),
             opendeskphone_tone_set: Vec::new(),
+            satellite: false,
             opendeskphone_palette_file: Vec::new(),
             opendeskphone_app_data_tenant: Vec::new(),
             opendeskphone_ssh_authorized_keys: Vec::new(),

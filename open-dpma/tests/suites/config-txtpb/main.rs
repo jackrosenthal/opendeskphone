@@ -188,6 +188,75 @@ fn reloads(ctx: &mut Ctx) -> Result<()> {
     res
 }
 
+/// The satellite fields, which res_digium_phone.conf does not have.
+fn satellite(ctx: &mut Ctx) -> Result<()> {
+    let file = txtpb(ctx);
+    let backup = file.backup()?;
+    let res = (|| -> Result<()> {
+        let text = file.read()?.to_str_lossy().into_owned();
+        let with = |url: &str| {
+            text.replacen(
+                "general {",
+                &format!("general {{\n  satellite_url: \"{url}\""),
+                1,
+            )
+            .replacen(
+                "name: \"fullphone\"",
+                "name: \"fullphone\"\n  satellite: true",
+                1,
+            )
+        };
+        file.write(with("https://pbx.example.com/phones"))?;
+        reload(ctx);
+        ctx.c.contains(
+            "a satellite phone: the URL and the credentials, locked",
+            protoconfig(ctx),
+            &[
+                "url: \"https://pbx.example.com/phones\"",
+                "credentials: \"<set>\"",
+                "provisioning.satellite.url",
+                "provisioning.satellite.credentials",
+            ],
+        );
+        for (what, config) in [
+            ("another phone", ctx.cli("dpmadev protoconfig minphone D65")),
+            ("an ATA", ctx.cli("dpmadev protoconfig fullphone HT502")),
+            (
+                "the stock document",
+                ctx.cli("dpmadev config fullphone D65"),
+            ),
+        ] {
+            ctx.c.check(
+                format!("{what}: no satellite settings"),
+                !config.contains_str("satellite"),
+                config,
+            );
+        }
+
+        file.write(with("http://pbx.example.com/phones"))?;
+        let mark = ctx.log().mark();
+        reload(ctx);
+        ctx.c.check(
+            "a satellite_url that is not https: logged",
+            ctx.log().wait_for(
+                mark,
+                "Invalid value 'http://pbx.example.com/phones' for satellite_url in open_dpma.txtpb",
+                Duration::from_secs(5),
+            ),
+            ctx.log().since(mark),
+        );
+        ctx.c.check(
+            "a satellite_url that is not https: no satellite settings",
+            !protoconfig(ctx).contains_str("satellite"),
+            "",
+        );
+        Ok(())
+    })();
+    backup.restore()?;
+    reload(ctx);
+    res
+}
+
 /// A file that does not parse keeps the configuration as it was, and the
 /// error names the line and column; a value that is not valid is left out,
 /// and the error names its object.
@@ -261,6 +330,7 @@ fn main() -> ExitCode {
         .part("files", checks::files)
         .part("ata", checks::ata)
         .part("reloads", reloads)
+        .part("satellite", satellite)
         .part("errors", errors)
         .main()
 }

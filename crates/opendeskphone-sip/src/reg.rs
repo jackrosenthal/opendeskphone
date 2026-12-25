@@ -71,7 +71,7 @@ impl Core {
     pub fn configure(&mut self, cfg: UaConfig) {
         let old = core::mem::replace(&mut self.cfg, cfg);
         // A new address changes every Contact: register again.
-        let moved = old.local_ip != self.cfg.local_ip;
+        let moved = (old.local_ip, old.lent_ports) != (self.cfg.local_ip, self.cfg.lent_ports);
         let switched = old.udp != self.cfg.udp;
         if self.keepalive == 0 || old.stream_keepalive_secs != self.cfg.stream_keepalive_secs {
             self.keepalive += 1;

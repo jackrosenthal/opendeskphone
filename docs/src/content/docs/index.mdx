@@ -170,3 +170,14 @@ file=ht502fw.bin
 ## Open DPMA
 
 While Open Desk Phone's firmware for the desk phones is compatible with the original `res_digium_phone`, we also recommend you migrate to [Open DPMA](open-dpma/index.md), which not only fixes several security issues and bugs with the original DPMA, but also adds additional configuration options for Open Desk Phone phones.
+
+### Phones away from the server's network
+
+With Open DPMA, a phone away from the server's network, e.g., at home, can reach the server through an encrypted tunnel to an `https` URL.  To set up a new phone:
+
+1. Log in to the phone's web interface, and open the **Provisioning** page.
+2. Under **Satellite**, enter the URL.
+3. Paste the phone's credentials from Open DPMA, or click **Choose File** to load the credentials from a file.
+4. Click **Save**.
+
+The phone uses the tunnel only while the server does not answer directly.  A globe among the status icons at the top of the idle screen shows that the phone is connected through the tunnel.

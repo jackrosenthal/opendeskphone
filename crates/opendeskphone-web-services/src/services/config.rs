@@ -16,9 +16,15 @@ const ADMIN_PASSWORD: &str = "access.admin_password";
 /// Settings whose values are not sent to the browser.
 fn is_secret(id: &str) -> bool {
     let id = id.to_ascii_lowercase();
-    ["password", "passcode", "passphrase", "secret"]
-        .iter()
-        .any(|w| id.rsplit('.').next().is_some_and(|leaf| leaf.contains(w)))
+    [
+        "password",
+        "passcode",
+        "passphrase",
+        "secret",
+        "credentials",
+    ]
+    .iter()
+    .any(|w| id.rsplit('.').next().is_some_and(|leaf| leaf.contains(w)))
 }
 
 fn valid_setting_id(id: &str) -> bool {

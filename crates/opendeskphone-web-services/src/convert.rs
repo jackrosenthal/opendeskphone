@@ -369,6 +369,26 @@ pub fn provisioning(p: &st::Provisioning) -> pb::ProvisioningStatus {
         config_md5: p.config_md5.clone(),
         offered_firmware: p.offered_firmware.clone().unwrap_or_default(),
         last_success_unix: p.last_success_unix.unwrap_or(0),
+        ..Default::default()
+    }
+}
+
+#[cfg(feature = "phone")]
+pub fn satellite(s: &st::Satellite, config: &opendeskphone_config::Config) -> pb::Satellite {
+    let url = config.satellite_url();
+    let credentials = config.satellite_credentials();
+    pb::Satellite {
+        phase: match s.phase {
+            st::SatellitePhase::Off => pb::SatellitePhase::Off,
+            st::SatellitePhase::Standby => pb::SatellitePhase::Standby,
+            st::SatellitePhase::Connecting => pb::SatellitePhase::Connecting,
+            st::SatellitePhase::Connected => pb::SatellitePhase::Connected,
+        }
+        .into(),
+        error: s.error.clone(),
+        locked: url.locked || credentials.locked,
+        url: url.value,
+        has_credentials: !credentials.value.is_empty(),
     }
 }
 

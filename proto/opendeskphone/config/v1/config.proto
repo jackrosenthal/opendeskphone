@@ -380,6 +380,18 @@ message Provisioning {
   optional string server_url = 2;
   // Ignore the firmware a server offers.
   optional bool ignore_firmware = 3;
+  Satellite satellite = 4;
+}
+
+// How a D-series phone away from the server's network reaches the DPMA
+// server.  The phone uses this only while the server does not answer
+// directly.
+message Satellite {
+  // The https: URL to connect to.
+  optional string url = 1;
+  // PEM text: the phone's certificate, the certificate's private key, and
+  // the server's certificate, as Open DPMA issues them.
+  optional string credentials = 2;
 }
 
 message Firmwares {

@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+// What a phone away from its server's network and Open DPMA say to each
+// other inside a satellite tunnel.  The tunnel carries yamux streams.  Each
+// stream begins with an `Open` from the side that opened it and, except for
+// `Accepted`, one answer; each message is preceded by its length, 32 bits
+// in network byte order.
+package opendeskphone.satellite.v1;
+
+// The first message of a stream.
+message Open {
+  oneof kind {
+    // From the phone, once: the answer is `Session`, and `Datagram`s
+    // follow in both directions.
+    Start start = 1;
+    // From the phone: a TCP connection.  The answer is `Connected`; when
+    // that has no error, the connection's bytes follow.
+    Connect connect = 2;
+    // From the phone: the answer is `Resolved`.
+    Resolve resolve = 3;
+    // From the server: a TCP connection to one of the phone's ports.  The
+    // connection's bytes follow at once.
+    Accepted accepted = 4;
+  }
+}
+
+message Start {
+  // How many pairs of RTP and RTCP ports the phone wants.
+  uint32 media_ports = 1;
+}
+
+// The ports that the server opened for the phone.
+message Session {
+  // The address of the ports, which the phone gives as its address.
+  bytes address = 1;
+  // SIP over UDP and TCP.
+  uint32 sip_port = 2;
+  // SIP over TLS.
+  uint32 sips_port = 3;
+  // Even ports for RTP, each with the next port for RTCP.
+  repeated uint32 media_ports = 4;
+  // The DPMA server, as a SIP URI.
+  string server = 5;
+}
+
+// A UDP datagram that left or arrived at one of the phone's ports.  One
+// with port 0 is a keepalive, which the server sends back.
+message Datagram {
+  uint32 port = 1;
+  // The other end: 4 or 16 bytes, and its port.
+  bytes peer_address = 2;
+  uint32 peer_port = 3;
+  bytes payload = 4;
+}
+
+message Connect {
+  string host = 1;
+  uint32 port = 2;
+}
+
+message Connected {
+  // Empty: connected.
+  string error = 1;
+}
+
+message Resolve {
+  string host = 1;
+}
+
+message Resolved {
+  // Each 4 or 16 bytes; none when the name has no address.
+  repeated bytes addresses = 1;
+}
+
+message Accepted {
+  // The phone's port: `Session.sip_port` or `Session.sips_port`.
+  uint32 port = 1;
+  bytes peer_address = 2;
+  uint32 peer_port = 3;
+}

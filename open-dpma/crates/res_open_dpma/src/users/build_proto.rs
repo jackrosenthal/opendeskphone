@@ -849,6 +849,16 @@ fn opendeskphone_options(l: &mut Layer, p: &Phone) {
         }
         .into();
     }
+    if let Some((url, credentials)) = crate::satellite::access(p) {
+        l.config.provisioning.get_or_insert_default().satellite = pb::Satellite {
+            url: Some(url),
+            credentials: Some(credentials),
+            ..Default::default()
+        }
+        .into();
+        l.lock("provisioning.satellite.url");
+        l.lock("provisioning.satellite.credentials");
+    }
 }
 
 /// The stock settings that the document gives for every network.
@@ -1136,8 +1146,14 @@ fn for_ata(phone: &mut pb::PhoneConfig) {
         for t in other {
             let _ = config.clear_path(&t);
         }
+        if let Some(p) = config.provisioning.as_option_mut() {
+            p.satellite = Default::default();
+        }
     }
-    let keep = |l: &pb::LockedPath| ATA_DOMAINS.contains(&top(&l.path).as_str());
+    let keep = |l: &pb::LockedPath| {
+        ATA_DOMAINS.contains(&top(&l.path).as_str())
+            && !l.path.starts_with("provisioning.satellite")
+    };
     phone.locked.retain(keep);
     for n in &mut phone.networks {
         n.locked.retain(keep);

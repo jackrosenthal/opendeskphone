@@ -70,7 +70,9 @@ pub use opendeskphone_sip_core::event::{Incoming, MessageSummary, UaEvent};
 pub use opendeskphone_sip_core::{AccountId, Codec, SrtpMode, Transport};
 pub use opendeskphone_sip_core::{sdp, timer};
 
-pub use config::{AccountConfig, CodecPref, HostConfig, LocalCalls, TlsConfig, UaConfig, Watch};
+pub use config::{
+    AccountConfig, CodecPref, HostConfig, LentPorts, LocalCalls, TlsConfig, UaConfig, Watch,
+};
 #[cfg(feature = "phone")]
 pub use phone::config::{ActivityLamps, BlfConfig, BlfLocation, EventAction, SipConfig};
 #[cfg(feature = "phone")]
@@ -82,7 +84,9 @@ pub use phone::{keys, media};
 #[cfg(feature = "tls")]
 pub use transport::tls;
 #[cfg(feature = "tokio")]
-pub use transport::tokio::{SocketMarker, StdRawMutex, set_socket_marker};
+pub use transport::tokio::{
+    Detour, SocketMarker, StdRawMutex, Stream, set_detour, set_socket_marker,
+};
 pub use ua::{AccountStatus, CallStatus, Dial, Ua};
 
 use ::core::net::SocketAddr;
