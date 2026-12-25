@@ -968,8 +968,8 @@ fn gray_models_are_unaffected() {
 // ------------------------------------------------------------------ motion
 
 /// The wallpapers that move.
-const MOVING: [&str; 8] = [
-    "regatta", "bokeh", "fizz", "lanterns", "orbit", "tides", "dunes", "drift",
+const MOVING: [&str; 9] = [
+    "regatta", "bokeh", "fizz", "lanterns", "orbit", "pebbles", "tides", "dunes", "drift",
 ];
 
 /// The most a channel of a pixel changes from one frame of a wallpaper's
@@ -1006,7 +1006,7 @@ fn the_moving_wallpapers() {
     let _alone = MOTION.lock().unwrap_or_else(|p| p.into_inner());
     for w in wallpaper::all().iter().filter(|w| w.frame_ms().is_none()) {
         // The others are their still pictures at every time.
-        if ["harbor", "dusk", "pebbles", "houndstooth"].contains(&w.id) {
+        if ["harbor", "dusk", "eclipse", "houndstooth"].contains(&w.id) {
             assert_eq!(w.render_at(12_345), w.render(), "{}", w.id);
         }
     }
@@ -1117,7 +1117,9 @@ fn the_moving_wallpapers() {
 /// again.  The result is the screen drawn whole at that time: the same
 /// pixel for pixel where the wallpaper shows or is hidden, and within one
 /// step of a channel where something is blended over it (the edges of the
-/// clock's digits, of the softkeys, of the selector's bubble).
+/// clock's digits, of the softkeys, of the selector's bubble).  Pebbles,
+/// the one light wallpaper that moves, is within two at the points of the
+/// softkeys (`gfx::Overlay`).
 #[test]
 fn a_frame_made_from_the_one_before_is_the_screen_drawn_whole() {
     let _alone = MOTION.lock().unwrap_or_else(|p| p.into_inner());
@@ -1172,8 +1174,9 @@ fn a_frame_made_from_the_one_before_is_the_screen_drawn_whole() {
                 }
                 let (stepped, whole) = (r.frame(), rig(t).frame());
                 let (_, most) = difference(&stepped, &whole);
+                let near = if id == "pebbles" { 2 } else { 1 };
                 assert!(
-                    most <= 1,
+                    most <= near,
                     "{id} on {screen}: frame {n} differs by {most} from the screen drawn whole"
                 );
                 // The wallpaper alone, and the fill of a softkey.

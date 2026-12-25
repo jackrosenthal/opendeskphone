@@ -172,7 +172,9 @@ fn put_color(format: PixelFormat, dst: &mut [u8], src: &[u32]) {
 /// plus a color, and the two drawings give both.  Where the screen left
 /// the wallpaper alone, and where it hid it, the result is exact; where
 /// something is blended (the edges of text and of shapes), it is within
-/// one step of a channel of what drawing would give.
+/// one step of a channel of what drawing would give.  Where two edges are
+/// blended one over the other (at the point of a softkey), drawing rounds
+/// twice, and over a light wallpaper the result can be two steps away.
 #[derive(Default)]
 pub struct Overlay {
     /// The part of the wallpaper that shows (of 255) in the top byte; the

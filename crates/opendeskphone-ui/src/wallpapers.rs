@@ -653,7 +653,13 @@ static ALL: [Wallpaper; 42] = [
                 colors: &[0xC8B8A0, 0xB4C0B8, 0xD8C0B0, 0xF4F0EA],
             }],
             dither: true,
-            moves: None,
+            moves: Some(Moves {
+                every_ms: 100,
+                motion: Motion::Wander {
+                    reach: (6, 5),
+                    turns: (2, 4),
+                },
+            }),
         },
     },
     // ------------------------------------------------------------- Modern
