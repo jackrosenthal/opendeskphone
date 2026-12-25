@@ -21,7 +21,7 @@ The contrast is a property of the panel's glass and temperature, so
 expose it as an LCD class device.
 
 diff --git a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
-index 2eb6d00b5a25632a1ce121c1b43a92b2a4010fde..5800eadf6fcf0e5a1a0511bf01cded032c857211 100644
+index c007718541f6a1b3668af244c2164962fece6713..8990392b86fd4b45728e62dc786fd9fe97c07e6a 100644
 --- a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
 +++ b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
 @@ -15,6 +15,7 @@ description:
@@ -87,8 +87,8 @@ index 2eb6d00b5a25632a1ce121c1b43a92b2a4010fde..5800eadf6fcf0e5a1a0511bf01cded03
    - |
 @@ -66,3 +104,39 @@ examples:
              };
-           };
-      };
+         };
+     };
 +
 +  - |
 +    #include <dt-bindings/gpio/gpio.h>
@@ -225,7 +225,7 @@ index 0206e9162f1cd6ecbb315671eaad8850504530af..6b08116ec78c0bc2d29fe00b0f3eb442
  		return dev_err_probe(&spi->dev, PTR_ERR(regmap),
  				     "Failed to initialize regmap\n");
 diff --git a/drivers/gpu/drm/sitronix/st7571.c b/drivers/gpu/drm/sitronix/st7571.c
-index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3d114297a 100644
+index 5e60c46856719f220ef9c5d78c7bc72a47d56f51..0f13cfbe5d7dd486e4c4012ae440ffd849717259 100644
 --- a/drivers/gpu/drm/sitronix/st7571.c
 +++ b/drivers/gpu/drm/sitronix/st7571.c
 @@ -9,6 +9,7 @@
@@ -236,7 +236,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  #include <linux/module.h>
  #include <linux/regmap.h>
  
-@@ -37,15 +38,12 @@
+@@ -36,15 +37,12 @@
  
  #include "st7571.h"
  
@@ -253,7 +253,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  #define ST7571_SET_COM0_LSB(x)			(FIELD_PREP(GENMASK(6, 0), (x)))
  #define ST7571_SET_COM0_MSB			(0x44)
  #define ST7571_SET_COM_SCAN_DIR(d)		(0xc0 | FIELD_PREP(GENMASK(3, 3), (d)))
-@@ -72,6 +70,11 @@
+@@ -71,6 +69,11 @@
  
  /* ST7567 commands */
  #define ST7567_SET_LCD_BIAS(m) (0xa2 | FIELD_PREP(GENMASK(0, 0), (m)))
@@ -265,7 +265,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  
  #define ST7571_PAGE_HEIGHT 8
  
-@@ -99,11 +102,10 @@ static int st7571_send_command_list(struct st7571_device *st7571,
+@@ -98,11 +101,10 @@ static int st7571_send_command_list(struct st7571_device *st7571,
  	return ret;
  }
  
@@ -278,7 +278,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  
  	/*
  	 * Transforms an (x, y) pixel coordinate into a vertical 8-bit
-@@ -118,7 +120,7 @@ static inline u8 st7571_transform_xy(const char *p, int x, int y, u8 bpp)
+@@ -117,7 +119,7 @@ static inline u8 st7571_transform_xy(const char *p, int x, int y, u8 bpp)
  
  	for (int i = 0; i < 8; i++) {
  		int row_idx = y + i;
@@ -287,7 +287,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  		u8 bit = (byte >> xrest) & 1;
  
  		result |= (bit << i);
-@@ -138,16 +140,59 @@ static int st7571_set_position(struct st7571_device *st7571, int x, int y)
+@@ -137,16 +139,59 @@ static int st7571_set_position(struct st7571_device *st7571, int x, int y)
  	return st7571_send_command_list(st7571, cmd_list, ARRAY_SIZE(cmd_list));
  }
  
@@ -353,7 +353,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  }
  
  static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
-@@ -158,7 +203,6 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
+@@ -157,7 +202,6 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
  {
  	unsigned int dst_pitch;
  	struct iosys_map dst;
@@ -361,7 +361,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  
  	switch (fb->format->format) {
  	case DRM_FORMAT_XRGB8888:
-@@ -169,8 +213,7 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
+@@ -168,8 +212,7 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
  		break;
  
  	case DRM_FORMAT_R1:
@@ -371,7 +371,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  		break;
  	}
  }
-@@ -181,7 +224,6 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
+@@ -180,7 +223,6 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
  					    struct drm_rect *rect,
  					    struct drm_format_conv_state *fmtcnv_state)
  {
@@ -379,7 +379,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  	unsigned int dst_pitch;
  	struct iosys_map dst;
  
-@@ -194,13 +236,8 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
+@@ -193,13 +235,8 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
  		break;
  
  	case DRM_FORMAT_R1:
@@ -394,7 +394,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  		break;
  	}
  }
-@@ -208,15 +245,13 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
+@@ -207,15 +244,13 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
  static int st7571_fb_update_rect_monochrome(struct drm_framebuffer *fb, struct drm_rect *rect)
  {
  	struct st7571_device *st7571 = drm_to_st7571(fb->dev);
@@ -413,7 +413,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  
  		st7571_set_position(st7571, rect->x1, y);
  
-@@ -231,15 +266,12 @@ static int st7571_fb_update_rect_monochrome(struct drm_framebuffer *fb, struct d
+@@ -230,15 +265,12 @@ static int st7571_fb_update_rect_monochrome(struct drm_framebuffer *fb, struct d
  static int st7571_fb_update_rect_grayscale(struct drm_framebuffer *fb, struct drm_rect *rect)
  {
  	struct st7571_device *st7571 = drm_to_st7571(fb->dev);
@@ -430,7 +430,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  	switch (format) {
  	case DRM_FORMAT_R1:
  		x1 = rect->x1 * 1;
-@@ -255,7 +287,8 @@ static int st7571_fb_update_rect_grayscale(struct drm_framebuffer *fb, struct dr
+@@ -254,7 +286,8 @@ static int st7571_fb_update_rect_grayscale(struct drm_framebuffer *fb, struct dr
  
  	for (int y = rect->y1; y < rect->y2; y += ST7571_PAGE_HEIGHT) {
  		for (int x = x1; x < x2; x++)
@@ -440,7 +440,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  
  		st7571_set_position(st7571, rect->x1, y);
  
-@@ -364,6 +397,16 @@ static void st7571_primary_plane_helper_atomic_update(struct drm_plane *plane,
+@@ -363,6 +396,16 @@ static void st7571_primary_plane_helper_atomic_update(struct drm_plane *plane,
  
  	drm_atomic_helper_damage_iter_init(&iter, old_plane_state, plane_state);
  	drm_atomic_for_each_plane_damage(&iter, &damage) {
@@ -457,7 +457,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  		st7571->pformat->prepare_buffer(st7571,
  						&shadow_plane_state->data[0],
  						fb, &damage,
-@@ -444,7 +487,9 @@ static void st7571_encoder_atomic_enable(struct drm_encoder *encoder,
+@@ -443,7 +486,9 @@ static void st7571_encoder_atomic_enable(struct drm_encoder *encoder,
  	u8 command = ST7571_DISPLAY_ON;
  	int ret;
  
@@ -467,7 +467,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  	if (ret)
  		return;
  
-@@ -483,6 +528,14 @@ static const struct drm_connector_funcs st7571_connector_funcs = {
+@@ -482,6 +527,14 @@ static const struct drm_connector_funcs st7571_connector_funcs = {
  	.atomic_destroy_state = drm_atomic_helper_connector_destroy_state,
  };
  
@@ -482,7 +482,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  static const struct drm_mode_config_funcs st7571_mode_config_funcs = {
  	.fb_create = drm_gem_fb_create_with_dirty,
  	.atomic_check = drm_atomic_helper_check,
-@@ -515,6 +568,7 @@ static int st7571_mode_config_init(struct st7571_device *st7571)
+@@ -514,6 +567,7 @@ static int st7571_mode_config_init(struct st7571_device *st7571)
  	drm->mode_config.max_height = constraints->max_nlines;
  	drm->mode_config.preferred_depth = 24;
  	drm->mode_config.funcs = &st7571_mode_config_funcs;
@@ -490,7 +490,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  
  	return 0;
  }
-@@ -653,6 +707,7 @@ static int st7567_parse_dt(struct st7571_device *st7567)
+@@ -652,6 +706,7 @@ static int st7567_parse_dt(struct st7571_device *st7567)
  	struct device *dev = st7567->dev;
  	struct device_node *np = dev->of_node;
  	struct display_timing dt;
@@ -498,7 +498,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  	int ret;
  
  	ret = of_get_display_timing(np, "panel-timing", &dt);
-@@ -665,6 +720,34 @@ static int st7567_parse_dt(struct st7571_device *st7567)
+@@ -664,6 +719,34 @@ static int st7567_parse_dt(struct st7571_device *st7567)
  	of_property_read_u32(np, "height-mm", &st7567->height_mm);
  	st7567->inverted = of_property_read_bool(np, "sitronix,inverted");
  
@@ -533,7 +533,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  	st7567->pformat = &st7571_monochrome;
  	st7567->bpp = 1;
  
-@@ -704,6 +787,7 @@ static int st7571_parse_dt(struct st7571_device *st7571)
+@@ -703,6 +786,7 @@ static int st7571_parse_dt(struct st7571_device *st7571)
  	st7571->startline = dt.vfront_porch.typ;
  	st7571->nlines = dt.vactive.typ;
  	st7571->ncols = dt.hactive.typ;
@@ -541,7 +541,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  
  	st7571->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
  	if (IS_ERR(st7571->reset))
-@@ -729,17 +813,16 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+@@ -728,17 +812,16 @@ static int st7567_lcd_init(struct st7571_device *st7567)
  	u8 commands[] = {
  		ST7571_DISPLAY_OFF,
  
@@ -565,7 +565,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  
  		ST7571_SET_POWER(0x4),	/* Power Control, VC: ON, VR: OFF, VF: OFF */
  		ST7571_SET_POWER(0x6),	/* Power Control, VC: ON, VR: ON, VF: OFF */
-@@ -749,7 +832,18 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+@@ -748,7 +831,18 @@ static int st7567_lcd_init(struct st7571_device *st7567)
  		ST7571_SET_ENTIRE_DISPLAY_ON(0),
  	};
  
@@ -585,7 +585,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  }
  
  static int st7571_lcd_init(struct st7571_device *st7571)
-@@ -776,7 +870,7 @@ static int st7571_lcd_init(struct st7571_device *st7571)
+@@ -775,7 +869,7 @@ static int st7571_lcd_init(struct st7571_device *st7571)
  		ST7571_OSC_ON,
  		ST7571_SET_REGULATOR_REG(5),
  		ST7571_SET_CONTRAST_MSB,
@@ -594,7 +594,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  		ST7571_SET_LCD_BIAS(0x04),
  		ST7571_SET_DISPLAY_DUTY_MSB,
  		ST7571_SET_DISPLAY_DUTY_LSB(st7571->nlines),
-@@ -799,6 +893,48 @@ static int st7571_lcd_init(struct st7571_device *st7571)
+@@ -798,6 +892,48 @@ static int st7571_lcd_init(struct st7571_device *st7571)
  	return st7571_send_command_list(st7571, commands, ARRAY_SIZE(commands));
  }
  
@@ -643,7 +643,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  struct st7571_device *st7571_probe(struct device *dev,
  				   struct regmap *regmap)
  {
-@@ -826,8 +962,13 @@ struct st7571_device *st7571_probe(struct device *dev,
+@@ -825,8 +961,13 @@ struct st7571_device *st7571_probe(struct device *dev,
  	st7571->mode = st7571_mode(st7571);
  	st7571->regmap = regmap;
  
@@ -658,7 +658,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  				     GFP_KERNEL);
  	if (!st7571->hwbuf)
  		return ERR_PTR(-ENOMEM);
-@@ -868,6 +1009,12 @@ struct st7571_device *st7571_probe(struct device *dev,
+@@ -867,6 +1008,12 @@ struct st7571_device *st7571_probe(struct device *dev,
  		return ERR_PTR(ret);
  	}
  
@@ -671,7 +671,7 @@ index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3
  	drm_mode_config_reset(drm);
  
  	ret = drm_dev_register(drm, 0);
-@@ -894,7 +1041,7 @@ const struct st7571_panel_data st7567_config = {
+@@ -893,7 +1040,7 @@ const struct st7571_panel_data st7567_config = {
  		.min_nlines = 1,
  		.max_nlines = 64,
  		.min_ncols = 128,

@@ -2,7 +2,7 @@ drm/panel: simple: add the Yealink SIP-T54W panel
 
 --- a/Documentation/devicetree/bindings/display/panel/panel-simple.yaml
 +++ b/Documentation/devicetree/bindings/display/panel/panel-simple.yaml
-@@ -385,6 +385,8 @@ properties:
+@@ -387,6 +387,8 @@ properties:
        - waveshare,8.8inch-panel
          # Winstar Display Corporation 3.5" QVGA (320x240) TFT LCD panel
        - winstar,wf35ltiacd
@@ -13,7 +13,7 @@ drm/panel: simple: add the Yealink SIP-T54W panel
  
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1979,6 +1979,8 @@ patternProperties:
+@@ -1981,6 +1981,8 @@ patternProperties:
      description: YADRO
    "^yamaha,.*":
      description: Yamaha Corporation
@@ -24,7 +24,7 @@ drm/panel: simple: add the Yealink SIP-T54W panel
    "^yic,.*":
 --- a/drivers/gpu/drm/panel/panel-simple.c
 +++ b/drivers/gpu/drm/panel/panel-simple.c
-@@ -5591,6 +5591,32 @@ static const struct panel_desc winstar_wf35ltiacd = {
+@@ -5642,6 +5642,32 @@ static const struct panel_desc winstar_wf35ltiacd = {
  	.bus_format = MEDIA_BUS_FMT_RGB888_1X24,
  };
  
@@ -57,7 +57,7 @@ drm/panel: simple: add the Yealink SIP-T54W panel
  static const struct drm_display_mode yes_optoelectronics_ytc700tlag_05_201c_mode = {
  	.clock = 51200,
  	.hdisplay = 1024,
-@@ -6245,6 +6271,9 @@ static const struct of_device_id platform_of_match[] = {
+@@ -6302,6 +6328,9 @@ static const struct of_device_id platform_of_match[] = {
  	}, {
  		.compatible = "winstar,wf35ltiacd",
  		.data = &winstar_wf35ltiacd,

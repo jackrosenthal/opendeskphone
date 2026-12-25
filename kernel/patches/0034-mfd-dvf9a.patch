@@ -6,7 +6,7 @@ interrupts to the drivers of its functions.
 
 --- a/drivers/mfd/Kconfig
 +++ b/drivers/mfd/Kconfig
-@@ -507,6 +507,19 @@ config MFD_DA9150
+@@ -521,6 +521,19 @@ config MFD_DA9150
  	  Additional drivers must be enabled in order to use the specific
  	  features of the device.
  
@@ -28,7 +28,7 @@ interrupts to the drivers of its functions.
  	select MFD_CORE
 --- a/drivers/mfd/Makefile
 +++ b/drivers/mfd/Makefile
-@@ -252,6 +252,7 @@ obj-$(CONFIG_MFD_HI6421_PMIC)	+= hi6421-pmic-core.o
+@@ -253,6 +253,7 @@ obj-$(CONFIG_MFD_HI6421_PMIC)	+= hi6421-pmic-core.o
  obj-$(CONFIG_MFD_HI6421_SPMI)	+= hi6421-spmi-pmic.o
  obj-$(CONFIG_MFD_HI655X_PMIC)   += hi655x-pmic.o
  obj-$(CONFIG_MFD_DLN2)		+= dln2.o

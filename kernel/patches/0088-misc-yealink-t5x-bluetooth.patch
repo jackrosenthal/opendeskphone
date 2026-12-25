@@ -5,7 +5,7 @@ Export the SDIO bus type, so that the driver sees the SDIO functions.
 
 --- a/drivers/misc/Kconfig
 +++ b/drivers/misc/Kconfig
-@@ -572,6 +572,19 @@ source "drivers/misc/c2port/Kconfig"
+@@ -587,6 +587,19 @@ source "drivers/misc/c2port/Kconfig"
  source "drivers/misc/eeprom/Kconfig"
  source "drivers/misc/cb710/Kconfig"
  source "drivers/misc/lis3lv02d/Kconfig"
@@ -27,10 +27,10 @@ Export the SDIO bus type, so that the driver sees the SDIO functions.
  source "drivers/misc/vmw_vmci/Kconfig"
 --- a/drivers/misc/Makefile
 +++ b/drivers/misc/Makefile
-@@ -71,3 +71,4 @@ obj-y				+= keba/
- obj-y				+= amd-sbi/
+@@ -72,3 +72,4 @@ obj-y				+= amd-sbi/
  obj-$(CONFIG_MISC_RP1)		+= rp1/
  obj-$(CONFIG_INTEL_SSEI)	+= issei/
+ obj-$(CONFIG_TC9564_PCI)	+= tc9564-pci.o
 +obj-$(CONFIG_YEALINK_T5X_BLUETOOTH)	+= yealink-t5x-bluetooth.o
 --- a/drivers/mmc/core/sdio_bus.c
 +++ b/drivers/mmc/core/sdio_bus.c

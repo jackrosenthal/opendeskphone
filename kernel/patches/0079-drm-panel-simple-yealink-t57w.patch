@@ -2,7 +2,7 @@ drm/panel: simple: add the Yealink SIP-T57W panel
 
 --- a/Documentation/devicetree/bindings/display/panel/panel-simple.yaml
 +++ b/Documentation/devicetree/bindings/display/panel/panel-simple.yaml
-@@ -387,6 +387,8 @@ properties:
+@@ -389,6 +389,8 @@ properties:
        - winstar,wf35ltiacd
          # Yealink SIP-T54W 480x272 TFT LCD panel
        - yealink,t54w-lcd
@@ -13,7 +13,7 @@ drm/panel: simple: add the Yealink SIP-T57W panel
  
 --- a/drivers/gpu/drm/panel/panel-simple.c
 +++ b/drivers/gpu/drm/panel/panel-simple.c
-@@ -5617,6 +5617,32 @@ static const struct panel_desc yealink_t54w_lcd = {
+@@ -5668,6 +5668,32 @@ static const struct panel_desc yealink_t54w_lcd = {
  	.bus_flags = DRM_BUS_FLAG_DE_HIGH | DRM_BUS_FLAG_PIXDATA_DRIVE_POSEDGE,
  };
  
@@ -46,7 +46,7 @@ drm/panel: simple: add the Yealink SIP-T57W panel
  static const struct drm_display_mode yes_optoelectronics_ytc700tlag_05_201c_mode = {
  	.clock = 51200,
  	.hdisplay = 1024,
-@@ -6274,6 +6300,9 @@ static const struct of_device_id platform_of_match[] = {
+@@ -6331,6 +6357,9 @@ static const struct of_device_id platform_of_match[] = {
  	}, {
  		.compatible = "yealink,t54w-lcd",
  		.data = &yealink_t54w_lcd,

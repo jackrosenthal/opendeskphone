@@ -34,8 +34,8 @@ Realtek's vendor driver drives these IDs as the RTL8821C, the same as
  MODULE_DEVICE_TABLE(sdio, rtw_8821cs_id_table);
 --- a/include/linux/mmc/sdio_ids.h
 +++ b/include/linux/mmc/sdio_ids.h
-@@ -125,9 +125,11 @@
- #define SDIO_DEVICE_ID_NXP_IW61X		0x0205
+@@ -127,9 +127,11 @@
+ #define SDIO_DEVICE_ID_NXP_IW610		0x0215
  
  #define SDIO_VENDOR_ID_REALTEK			0x024c
 +#define SDIO_DEVICE_ID_REALTEK_RTW8733AS	0x8733

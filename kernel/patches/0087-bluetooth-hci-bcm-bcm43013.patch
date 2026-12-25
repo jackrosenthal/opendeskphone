@@ -14,7 +14,7 @@ which all chips without a programmed address share.
            - brcm,bcm4329-bt
            - brcm,bcm4330-bt
            - brcm,bcm4334-bt
-@@ -102,6 +103,17 @@ properties:
+@@ -103,6 +104,17 @@ properties:
         pcm-sync-mode: slave, master
         pcm-clock-mode: slave, master
  
@@ -42,7 +42,7 @@ which all chips without a programmed address share.
  #define BDADDR_BCM43430A0 (&(bdaddr_t) {{0xac, 0x1f, 0x12, 0xa0, 0x43, 0x43}})
  #define BDADDR_BCM43430A1 (&(bdaddr_t) {{0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa}})
  #define BDADDR_BCM4324B3 (&(bdaddr_t) {{0x00, 0x00, 0x00, 0xb3, 0x24, 0x43}})
-@@ -109,6 +110,9 @@ int btbcm_check_bdaddr(struct hci_dev *hdev)
+@@ -110,6 +111,9 @@ int btbcm_check_bdaddr(struct hci_dev *hdev)
  	 * The address 20:76:A0:00:56:79 indicates a BCM2076B1 controller
  	 * with no configured address.
  	 *
@@ -52,7 +52,7 @@ which all chips without a programmed address share.
  	 * The address 43:24:B3:00:00:00 indicates a BCM4324B3 controller
  	 * with waiting for configuration state.
  	 *
-@@ -124,6 +128,7 @@ int btbcm_check_bdaddr(struct hci_dev *hdev)
+@@ -125,6 +129,7 @@ int btbcm_check_bdaddr(struct hci_dev *hdev)
  	if (!bacmp(&bda->bdaddr, BDADDR_BCM20702A0) ||
  	    !bacmp(&bda->bdaddr, BDADDR_BCM20702A1) ||
  	    !bacmp(&bda->bdaddr, BDADDR_BCM2076B1) ||
@@ -60,7 +60,7 @@ which all chips without a programmed address share.
  	    !bacmp(&bda->bdaddr, BDADDR_BCM4324B3) ||
  	    !bacmp(&bda->bdaddr, BDADDR_BCM4330B1) ||
  	    !bacmp(&bda->bdaddr, BDADDR_BCM4334B0) ||
-@@ -208,6 +213,26 @@ int btbcm_write_pcm_int_params(struct hci_dev *hdev,
+@@ -210,6 +215,26 @@ int btbcm_write_pcm_int_params(struct hci_dev *hdev,
  }
  EXPORT_SYMBOL_GPL(btbcm_write_pcm_int_params);
  

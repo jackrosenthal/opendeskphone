@@ -6,7 +6,7 @@ generic driver, which also matches the node's fallback compatible.
 
 --- a/Documentation/devicetree/bindings/net/snps,dwmac.yaml
 +++ b/Documentation/devicetree/bindings/net/snps,dwmac.yaml
-@@ -62,6 +62,7 @@ properties:
+@@ -63,6 +63,7 @@ properties:
          - amlogic,meson8m2-dwmac
          - amlogic,meson-gxbb-dwmac
          - amlogic,meson-axg-dwmac

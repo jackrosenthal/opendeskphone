@@ -1,8 +1,8 @@
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index 62b57088644c1ab3dbeab3fa6489d778351c6986..07f7dd2549ef5c5044e4258f9976b54dc6e89c48 100644
+index 1d90c45ad4d22c0eb865c8d8f7144f9c232510b5..952a130c3d238959dd1f39d5db0defb20bf561f8 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1933,6 +1933,8 @@ patternProperties:
+@@ -1935,6 +1935,8 @@ patternProperties:
      description: Winsen Corp.
    "^winstar,.*":
      description: Winstar Display Corp.
@@ -12,10 +12,10 @@ index 62b57088644c1ab3dbeab3fa6489d778351c6986..07f7dd2549ef5c5044e4258f9976b54d
      description: Wireless Tag (qiming yunduan)
    "^wits,.*":
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 6e6cbabffef7fbed042096d39829e32fafcfbefb..edd23959c91cda1f9354e1a47f9a1de69408628f 100644
+index 2be3488f5ef596156762c90821569fa8c98e0114..92e3518602e237e657faadce23faad2732d23ea9 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -737,7 +737,8 @@ config DRM_PANEL_NOVATEK_NT39016
+@@ -763,7 +763,8 @@ config DRM_PANEL_NOVATEK_NT39016
  	select REGMAP_SPI
  	help
  	  Say Y here if you want to enable support for the panels built
@@ -23,8 +23,8 @@ index 6e6cbabffef7fbed042096d39829e32fafcfbefb..edd23959c91cda1f9354e1a47f9a1de6
 +	  around the Novatek NT39016 display controller, such as those of
 +	  the Polycom VVX 500 and 600 desk phones.
  
- config DRM_PANEL_OLIMEX_LCD_OLINUXINO
- 	tristate "Olimex LCD-OLinuXino panel"
+ config DRM_PANEL_NOVATEK_NT51021
+ 	tristate "Novatek NT51021 DSI panel"
 diff --git a/drivers/gpu/drm/panel/panel-novatek-nt39016.c b/drivers/gpu/drm/panel/panel-novatek-nt39016.c
 index a629976bae540182504ff810604c0f18f31ac3dd..e14910df7e63e0f16eb438dda641ff79fe33b458 100644
 --- a/drivers/gpu/drm/panel/panel-novatek-nt39016.c

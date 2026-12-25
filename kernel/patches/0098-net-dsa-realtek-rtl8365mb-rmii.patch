@@ -7,7 +7,7 @@ device tree can list several switches.
 
 --- a/Documentation/devicetree/bindings/net/dsa/realtek.yaml
 +++ b/Documentation/devicetree/bindings/net/dsa/realtek.yaml
-@@ -118,12 +118,10 @@ then:
+@@ -150,12 +150,10 @@ then:
      required:
        - mdc-gpios
        - mdio-gpios
@@ -76,7 +76,7 @@ device tree can list several switches.
   *
   * The interrupt line is asserted on link UP/DOWN events. The driver creates a
   * custom irqchip to handle this interrupt and demultiplex the events by reading
-@@ -201,6 +201,16 @@
+@@ -212,6 +212,16 @@
  
  /* The PHY OCP addresses of PHY registers 0~31 start here */
  #define RTL8365MB_PHY_OCP_ADDR_PHYREG_BASE		0xA400
@@ -91,17 +91,17 @@ device tree can list several switches.
 +#define RTL8364B_EXT_HOLD_ACK_REG		0x1D9D
 +#define   RTL8364B_EXT_HOLD_ACK_MASK		BIT(6)
  
- /* External interface port mode values - used in DIGITAL_INTERFACE_SELECT */
- #define RTL8365MB_EXT_PORT_MODE_DISABLE		0
-@@ -292,6 +302,7 @@
+ #define RTL8365MB_PHY_OCP_ADDR_EEE_ABLE			0xA5C4
+ #define RTL8365MB_PHY_OCP_ADDR_EEE_ADV			0xA5D0
+@@ -307,6 +317,7 @@
  #define RTL8365MB_SDS_REG_NWAY			0x0002
- #define   RTL8365MB_SDS_NWAY_EN_MASK		0x0200
- #define   RTL8365MB_SDS_NWAY_RESTART_MASK	0x0100
+ #define   RTL8365MB_SDS_NWAY_EN_MASK		BIT(9)
+ #define   RTL8365MB_SDS_NWAY_RESTART_MASK	BIT(8)
 +#define RTL8365MB_SDS_REG(_page, _reg)		((_page) << 5 | (_reg))
  #define RTL8365MB_SDS_REG_RESET			0x0003
  #define   RTL8365MB_SDS_RESET_DEASSERT		0x7106
  #define RTL8365MB_SDS_REG_LINK_STATUS		0x003d
-@@ -695,6 +706,8 @@ struct rtl8365mb_extint {
+@@ -710,6 +721,8 @@ struct rtl8365mb_extint {
   * @extints: available external interfaces
   * @jam_table: chip-specific initialization jam table
   * @jam_size: size of the chip's jam table
@@ -110,7 +110,7 @@ device tree can list several switches.
   *
   * These data are specific to a given chip in the family of switches supported
   * by this driver. When adding support for another chip in the family, a new
-@@ -707,10 +720,37 @@ struct rtl8365mb_chip_info {
+@@ -722,10 +735,37 @@ struct rtl8365mb_chip_info {
  	const struct rtl8365mb_extint extints[RTL8365MB_MAX_NUM_EXTINTS];
  	const struct rtl8365mb_jam_tbl_entry *jam_table;
  	size_t jam_size;
@@ -148,7 +148,7 @@ device tree can list several switches.
  static const struct rtl8365mb_chip_info rtl8365mb_chip_infos[] = {
  	{
  		.name = "RTL8365MB-VC",
-@@ -774,6 +814,13 @@ static const struct rtl8365mb_chip_info rtl8365mb_chip_infos[] = {
+@@ -789,6 +829,13 @@ static const struct rtl8365mb_chip_info rtl8365mb_chip_infos[] = {
  		.jam_table = rtl8365mb_init_jam_8365mb_vc,
  		.jam_size = ARRAY_SIZE(rtl8365mb_init_jam_8365mb_vc),
  	},
@@ -162,7 +162,7 @@ device tree can list several switches.
  };
  
  enum rtl8365mb_stp_state {
-@@ -1171,6 +1218,75 @@ static int rtl8365mb_ext_config_rgmii(struct realtek_priv *priv, int port,
+@@ -1248,6 +1295,75 @@ static int rtl8365mb_ext_config_rgmii(struct realtek_priv *priv, int port,
  	return 0;
  }
  
@@ -238,7 +238,7 @@ device tree can list several switches.
  static int rtl8365mb_sds_write(struct realtek_priv *priv, u16 addr, u16 data)
  {
  	int ret;
-@@ -1430,6 +1546,12 @@ static int rtl8365mb_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
+@@ -1507,6 +1623,12 @@ static int rtl8365mb_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
  	return rtl8365mb_sds_write(priv, RTL8365MB_SDS_REG_NWAY, val);
  }
  
@@ -251,7 +251,7 @@ device tree can list several switches.
  static bool rtl8365mb_interface_is_serdes(phy_interface_t interface)
  {
  	return interface == PHY_INTERFACE_MODE_SGMII ||
-@@ -1662,6 +1784,13 @@ static void rtl8365mb_phylink_get_caps(struct dsa_switch *ds, int port,
+@@ -1747,6 +1869,13 @@ static void rtl8365mb_phylink_get_caps(struct dsa_switch *ds, int port,
  	if (extint->supported_interfaces & RTL8365MB_PHY_INTERFACE_MODE_RGMII)
  		phy_interface_set_rgmii(config->supported_interfaces);
  
@@ -265,7 +265,7 @@ device tree can list several switches.
  	if (extint->supported_interfaces & RTL8365MB_PHY_INTERFACE_MODE_SGMII &&
  	    mb->sds_supported)
  		__set_bit(PHY_INTERFACE_MODE_SGMII,
-@@ -1714,15 +1843,22 @@ static void rtl8365mb_phylink_mac_config(struct phylink_config *config,
+@@ -1799,15 +1928,22 @@ static void rtl8365mb_phylink_mac_config(struct phylink_config *config,
  		return;
  	}
  
@@ -291,7 +291,7 @@ device tree can list several switches.
  }
  
  static void rtl8365mb_phylink_mac_link_down(struct phylink_config *config,
-@@ -1746,6 +1882,7 @@ static void rtl8365mb_phylink_mac_link_down(struct phylink_config *config,
+@@ -1831,6 +1967,7 @@ static void rtl8365mb_phylink_mac_link_down(struct phylink_config *config,
  	 * forced state until the next pcs_link_up() reprograms it.
  	 */
  	if (phy_interface_mode_is_rgmii(interface) ||
@@ -299,7 +299,7 @@ device tree can list several switches.
  	    rtl8365mb_interface_is_serdes(interface)) {
  		ret = rtl8365mb_ext_config_forcemode(priv, port, false, 0, 0,
  						     false, false);
-@@ -1781,6 +1918,7 @@ static void rtl8365mb_phylink_mac_link_up(struct phylink_config *config,
+@@ -1866,6 +2003,7 @@ static void rtl8365mb_phylink_mac_link_up(struct phylink_config *config,
  	 * is configured, for both RGMII and SerDes.
  	 */
  	if (phy_interface_mode_is_rgmii(interface) ||
@@ -307,7 +307,7 @@ device tree can list several switches.
  	    rtl8365mb_interface_is_serdes(interface)) {
  		ret = rtl8365mb_ext_config_forcemode(priv, port, true, speed,
  						     duplex, tx_pause,
-@@ -1792,6 +1930,17 @@ static void rtl8365mb_phylink_mac_link_up(struct phylink_config *config,
+@@ -1877,6 +2015,17 @@ static void rtl8365mb_phylink_mac_link_up(struct phylink_config *config,
  			return;
  		}
  
@@ -325,7 +325,7 @@ device tree can list several switches.
  		/* The SerDes has its own pause enables; program them from
  		 * the resolved pause modes, as the vendor driver does when
  		 * forcing the link on a SerDes external interface. These
-@@ -2960,6 +3109,73 @@ static int rtl8365mb_change_tag_protocol(struct dsa_switch *ds,
+@@ -3045,6 +3194,73 @@ static int rtl8365mb_change_tag_protocol(struct dsa_switch *ds,
  	return rtl8365mb_cpu_config(priv);
  }
  
@@ -399,7 +399,7 @@ device tree can list several switches.
  static int rtl8365mb_switch_init(struct realtek_priv *priv)
  {
  	struct rtl8365mb *mb = priv->chip_data;
-@@ -2979,6 +3195,12 @@ static int rtl8365mb_switch_init(struct realtek_priv *priv)
+@@ -3064,6 +3280,12 @@ static int rtl8365mb_switch_init(struct realtek_priv *priv)
  		}
  	}
  
@@ -412,7 +412,7 @@ device tree can list several switches.
  	/* Common init jam */
  	for (i = 0; i < ARRAY_SIZE(rtl8365mb_init_jam_common); i++) {
  		ret = regmap_write(priv->map, rtl8365mb_init_jam_common[i].reg,
-@@ -3246,12 +3468,23 @@ static int rtl8365mb_get_chip_id_and_ver(struct regmap *map, u32 *id, u32 *ver)
+@@ -3331,12 +3553,23 @@ static int rtl8365mb_get_chip_id_and_ver(struct regmap *map, u32 *id, u32 *ver)
  static int rtl8365mb_detect(struct realtek_priv *priv)
  {
  	struct rtl8365mb *mb = priv->chip_data;
@@ -437,7 +437,7 @@ device tree can list several switches.
  	if (ret) {
  		dev_err(priv->dev, "failed to read chip id and version: %pe\n",
  			ERR_PTR(ret));
-@@ -3261,7 +3494,9 @@ static int rtl8365mb_detect(struct realtek_priv *priv)
+@@ -3346,7 +3579,9 @@ static int rtl8365mb_detect(struct realtek_priv *priv)
  	for (i = 0; i < ARRAY_SIZE(rtl8365mb_chip_infos); i++) {
  		const struct rtl8365mb_chip_info *ci = &rtl8365mb_chip_infos[i];
  

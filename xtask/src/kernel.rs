@@ -3,12 +3,12 @@
 //! The port is kept in the repository as:
 //!
 //! - `kernel/patches/NNNN-<feature>.patch`: changes to files that exist in
-//!   Linux v7.3.10, one patch per feature, applied in name order with
+//!   Linux v7.4, one patch per feature, applied in name order with
 //!   `patch -p1`;
 //! - `kernel/files/`: files the port adds, at their kernel-tree paths;
 //! - `kernel/configs/`: the defconfigs (they belong in `arch/arm/configs/`).
 //!
-//! `kernel-sync` updates all three from a git checkout of v7.3.10 whose
+//! `kernel-sync` updates all three from a git checkout of v7.4 whose
 //! working tree holds the port.  The build itself is the Nix derivation in
 //! `nix/kernel.nix`; `docs/src/content/docs/dev-guide/kernel.md` says how to
 //! get a tree to edit.
@@ -189,7 +189,7 @@ fn sync_patches(tree: &Path, dir: &Path, name: Option<&str>) -> Result<()> {
         check_new_name(n, &patches)?;
     }
 
-    // v7.3.10 with the patches before the target, then with all of them.
+    // v7.4 with the patches before the target, then with all of them.
     let split = amend.unwrap_or(patches.len());
     let before = TempIndex::new("before");
     // Starting from the tree's index keeps its stat data, so git need not

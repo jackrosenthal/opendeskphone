@@ -5,7 +5,7 @@ display of the Poly Edge B series phones.
 
 --- a/drivers/spi/Kconfig
 +++ b/drivers/spi/Kconfig
-@@ -387,6 +387,14 @@ config SPI_DW_MMIO
+@@ -394,6 +394,14 @@ config SPI_DW_MMIO
  
  endif
  
@@ -18,8 +18,8 @@ display of the Poly Edge B series phones.
 +	  SoCs.
 +
  config SPI_DLN2
-        tristate "Diolan DLN-2 USB SPI adapter"
-        depends on MFD_DLN2
+ 	tristate "Diolan DLN-2 USB SPI adapter"
+ 	depends on MFD_DLN2
 --- a/drivers/spi/Makefile
 +++ b/drivers/spi/Makefile
 @@ -51,6 +51,7 @@ obj-$(CONFIG_SPI_CLPS711X)		+= spi-clps711x.o

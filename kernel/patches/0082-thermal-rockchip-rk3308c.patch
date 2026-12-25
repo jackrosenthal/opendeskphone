@@ -92,16 +92,16 @@ are from Rockchip's kernel, which calls the chip RK3308BS.
  static int rockchip_thermal_probe(struct platform_device *pdev)
  {
  	struct device_node *np = pdev->dev.of_node;
-@@ -1716,6 +1767,8 @@ static int rockchip_thermal_probe(struct platform_device *pdev)
+@@ -1715,6 +1766,8 @@ static int rockchip_thermal_probe(struct platform_device *pdev)
  	thermal->chip = device_get_match_data(&pdev->dev);
  	if (!thermal->chip)
  		return -EINVAL;
 +	if (rockchip_thermal_is_rk3308c(np))
 +		thermal->chip = &rk3308c_tsadc_data;
  
- 	thermal->sensors = devm_kcalloc(&pdev->dev, thermal->chip->chn_num,
- 					sizeof(*thermal->sensors), GFP_KERNEL);
-@@ -1736,6 +1789,13 @@ static int rockchip_thermal_probe(struct platform_device *pdev)
+ 	thermal->sensors = devm_kzalloc_objs(&pdev->dev, *thermal->sensors,
+ 					     thermal->chip->chn_num);
+@@ -1735,6 +1788,13 @@ static int rockchip_thermal_probe(struct platform_device *pdev)
  		return dev_err_probe(&pdev->dev, PTR_ERR(thermal->clk),
  				     "failed to get tsadc clock.\n");
  

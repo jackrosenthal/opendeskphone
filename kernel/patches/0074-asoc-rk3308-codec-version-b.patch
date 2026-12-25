@@ -1,12 +1,14 @@
-ASoC: rk3308_codec: support version B and 32-bit ARM
+ASoC: rk3308_codec: complete version B, and support 32-bit ARM
 
-Version B has a line output pop sound control.  Add the microphone boost
-controls, reset the digital core before each stream, and restart the input
-stages once a capture stream runs.
+Add the microphone boost controls, reset the digital core before each stream,
+and restart the input stages once a capture stream runs.
+
+Add NB_NF to the selectable formats.  Without that entry, the core replaces a
+card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
 
 --- a/sound/soc/codecs/Kconfig
 +++ b/sound/soc/codecs/Kconfig
-@@ -1695,7 +1695,6 @@ config SND_SOC_PM4125_SDW
+@@ -1711,7 +1711,6 @@ config SND_SOC_PM4125_SDW
  
  config SND_SOC_RK3308
  	tristate "Rockchip RK3308 audio CODEC"
@@ -70,41 +72,10 @@ stages once a capture stream runs.
  	SOC_SINGLE("MIC1 Capture Switch", RK3308_ADC_ANA_CON00(0), 3, 1, 0),
  	SOC_SINGLE("MIC2 Capture Switch", RK3308_ADC_ANA_CON00(0), 7, 1, 0),
  	SOC_SINGLE("MIC3 Capture Switch", RK3308_ADC_ANA_CON00(1), 3, 1, 0),
-@@ -192,6 +225,57 @@ static int rk3308_codec_pop_sound_set(struct snd_soc_dapm_widget *w,
+@@ -276,6 +309,26 @@ static int rk3308_codec_lineout_event(struct snd_soc_dapm_widget *w,
  	return 0;
  }
  
-+/* Only version B has the line output pop sound control. */
-+static int rk3308_codec_lineout_event(struct snd_soc_dapm_widget *w,
-+				      struct snd_kcontrol *kcontrol,
-+				      int event)
-+{
-+	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
-+	struct rk3308_codec_priv *rk3308 = snd_soc_component_get_drvdata(component);
-+	unsigned int val;
-+
-+	if (rk3308->codec_ver != ACODEC_VERSION_B)
-+		return 0;
-+
-+	switch (event) {
-+	case SND_SOC_DAPM_PRE_PMU:
-+		val = RK3308_DAC_L_SEL_DC_FROM_INTERNAL;
-+		break;
-+	case SND_SOC_DAPM_POST_PMU:
-+		val = RK3308_DAC_L_SEL_LINEOUT_FROM_INTERNAL;
-+		break;
-+	default:
-+		val = RK3308_DAC_L_SEL_DC_FROM_VCM;
-+		break;
-+	}
-+
-+	regmap_update_bits(rk3308->regmap, RK3308_DAC_ANA_CON15,
-+			   RK3308_DAC_LINEOUT_POP_SOUND_L_MSK << w->shift,
-+			   val << w->shift);
-+
-+	return 0;
-+}
-+
 +/*
 + * Reset the digital core while the clock is gated.  Otherwise only the first
 + * stream after a codec reset works, and later playback is noise.
@@ -128,7 +99,7 @@ stages once a capture stream runs.
  static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
  	SND_SOC_DAPM_INPUT("MIC1"),
  	SND_SOC_DAPM_INPUT("MIC2"),
-@@ -241,7 +325,8 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
+@@ -325,7 +378,8 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
  	SND_SOC_DAPM_SUPPLY("ADC7_BUF_REF_EN", RK3308_ADC_ANA_CON00(3), 0, 0, NULL, 0),
  	SND_SOC_DAPM_SUPPLY("ADC8_BUF_REF_EN", RK3308_ADC_ANA_CON00(3), 4, 0, NULL, 0),
  
@@ -138,7 +109,7 @@ stages once a capture stream runs.
  
  	SND_SOC_DAPM_SUPPLY("ADC1_CLK_EN", RK3308_ADC_ANA_CON05(0), 0, 0, NULL, 0),
  	SND_SOC_DAPM_SUPPLY("ADC2_CLK_EN", RK3308_ADC_ANA_CON05(0), 4, 0, NULL, 0),
-@@ -304,7 +389,8 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
+@@ -388,7 +442,8 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
  	SND_SOC_DAPM_MIXER("DAC HPMIX Left",     RK3308_DAC_ANA_CON13, 2, 0, NULL, 0),
  	SND_SOC_DAPM_MIXER("DAC HPMIX Right",    RK3308_DAC_ANA_CON13, 6, 0, NULL, 0),
  
@@ -148,35 +119,23 @@ stages once a capture stream runs.
  
  	SND_SOC_DAPM_SUPPLY("DAC_CURRENT_EN", RK3308_DAC_ANA_CON00, 0, 0, NULL, 0),
  	SND_SOC_DAPM_SUPPLY("DAC_L_REF_EN",   RK3308_DAC_ANA_CON02, 0, 0, NULL, 0),
-@@ -329,8 +415,14 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
- 	SND_SOC_DAPM_OUTPUT("HPOUT_L"),
- 	SND_SOC_DAPM_OUTPUT("HPOUT_R"),
- 
--	SND_SOC_DAPM_OUT_DRV("L_LINEOUT_EN", RK3308_DAC_ANA_CON04, 0, 0, NULL, 0),
--	SND_SOC_DAPM_OUT_DRV("R_LINEOUT_EN", RK3308_DAC_ANA_CON04, 4, 0, NULL, 0),
-+	SND_SOC_DAPM_OUT_DRV_E("L_LINEOUT_EN", RK3308_DAC_ANA_CON04, 0, 0, NULL, 0,
-+			       rk3308_codec_lineout_event,
-+			       SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
-+			       SND_SOC_DAPM_POST_PMD),
-+	SND_SOC_DAPM_OUT_DRV_E("R_LINEOUT_EN", RK3308_DAC_ANA_CON04, 4, 0, NULL, 0,
-+			       rk3308_codec_lineout_event,
-+			       SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
-+			       SND_SOC_DAPM_POST_PMD),
- 	SND_SOC_DAPM_OUTPUT("LINEOUT_L"),
- 	SND_SOC_DAPM_OUTPUT("LINEOUT_R"),
- };
-@@ -475,6 +567,8 @@ static const struct snd_soc_dapm_route rk3308_codec_dapm_routes[] = {
- 
- 	{ "L_LINEOUT_EN", NULL, "DAC_L_HPMIX_SEL" },
+@@ -571,6 +626,8 @@ static const struct snd_soc_dapm_route rk3308_codec_dapm_routes[] = {
  	{ "R_LINEOUT_EN", NULL, "DAC_R_HPMIX_SEL" },
+ 	{ "L_LINEOUT_EN", NULL, "DAC_OUTPUT_VCM" },
+ 	{ "R_LINEOUT_EN", NULL, "DAC_OUTPUT_VCM" },
 +	{ "LINEOUT_L", NULL, "DAC_BUF_REF_L" },
 +	{ "LINEOUT_R", NULL, "DAC_BUF_REF_R" },
  	{ "LINEOUT_L", NULL, "L_LINEOUT_EN" },
  	{ "LINEOUT_R", NULL, "R_LINEOUT_EN" },
  };
-@@ -679,7 +773,52 @@ static int rk3308_codec_hw_params(struct snd_pcm_substream *substream,
- 		rk3308_codec_adc_dig_config(rk3308, params);
- }
+@@ -780,11 +837,57 @@ static const u64 rk3308_selectable_formats =
+ 	SND_SOC_POSSIBLE_DAIFMT_RIGHT_J	|
+ 	SND_SOC_POSSIBLE_DAIFMT_LEFT_J	|
+ 	SND_SOC_POSSIBLE_DAIFMT_DSP_A	|
++	SND_SOC_POSSIBLE_DAIFMT_NB_NF	|
+ 	SND_SOC_POSSIBLE_DAIFMT_NB_IF	|
+ 	SND_SOC_POSSIBLE_DAIFMT_IB_NF	|
+ 	SND_SOC_POSSIBLE_DAIFMT_IB_IF;
  
 +/*
 + * An input stage that starts before the stream can stay silent.  Restart the
@@ -226,22 +185,8 @@ stages once a capture stream runs.
 +	.hw_free = rk3308_codec_hw_free,
  	.hw_params = rk3308_codec_hw_params,
  	.set_fmt = rk3308_codec_set_dai_fmt,
- };
-@@ -753,6 +892,13 @@ static int rk3308_codec_initialize(struct rk3308_codec_priv *rk3308)
- 			   RK3308_DAC_L_HPMIX_GAIN_NDB_6 |
- 			   RK3308_DAC_R_HPMIX_GAIN_NDB_6);
- 
-+	if (rk3308->codec_ver == ACODEC_VERSION_B)
-+		regmap_update_bits(rk3308->regmap, RK3308_DAC_ANA_CON15,
-+				   RK3308_DAC_LINEOUT_POP_SOUND_L_MSK |
-+				   RK3308_DAC_LINEOUT_POP_SOUND_R_MSK,
-+				   RK3308_DAC_L_SEL_DC_FROM_VCM |
-+				   RK3308_DAC_R_SEL_DC_FROM_VCM);
-+
- 	/* recover DAC digital gain to 0 dB (reset value is 0xff, undocumented) */
- 	if (rk3308->codec_ver == ACODEC_VERSION_C)
- 		regmap_write(rk3308->regmap, RK3308_DAC_DIG_CON04,
-@@ -770,6 +916,36 @@ static int rk3308_codec_initialize(struct rk3308_codec_priv *rk3308)
+ 	.auto_selectable_formats = &rk3308_selectable_formats,
+@@ -877,6 +980,36 @@ static int rk3308_codec_initialize(struct rk3308_codec_priv *rk3308)
  	return 0;
  }
  
@@ -278,7 +223,7 @@ stages once a capture stream runs.
  static int rk3308_codec_probe(struct snd_soc_component *component)
  {
  	struct rk3308_codec_priv *rk3308 = snd_soc_component_get_drvdata(component);
-@@ -779,7 +955,7 @@ static int rk3308_codec_probe(struct snd_soc_component *component)
+@@ -886,7 +1019,7 @@ static int rk3308_codec_probe(struct snd_soc_component *component)
  	rk3308_codec_reset(component);
  	rk3308_codec_initialize(rk3308);
  
@@ -287,35 +232,7 @@ stages once a capture stream runs.
  }
  
  static int rk3308_codec_set_bias_level(struct snd_soc_component *component,
-@@ -804,6 +980,14 @@ static int rk3308_codec_set_bias_level(struct snd_soc_component *component,
- 				   RK3308_ADC_CURRENT_CHARGE_MSK, 1);
- 		regmap_set_bits(rk3308->regmap, RK3308_ADC_ANA_CON10(0),
- 				RK3308_ADC_REF_EN);
-+		if (rk3308->codec_ver == ACODEC_VERSION_B) {
-+			regmap_update_bits(rk3308->regmap, RK3308_DAC_ANA_CON14,
-+					   RK3308_DAC_CURRENT_CHARGE_MSK, 1);
-+			regmap_set_bits(rk3308->regmap, RK3308_DAC_ANA_CON14,
-+					RK3308_DAC_VCM_LINEOUT_EN);
-+			regmap_update_bits(rk3308->regmap, RK3308_DAC_ANA_CON14,
-+					   RK3308_DAC_CURRENT_CHARGE_MSK, 0xf);
-+		}
- 		regmap_update_bits(rk3308->regmap, RK3308_ADC_ANA_CON10(0),
- 				   RK3308_ADC_CURRENT_CHARGE_MSK, 0x7f);
- 		msleep(20);	/* estimated value */
-@@ -814,6 +998,12 @@ static int rk3308_codec_set_bias_level(struct snd_soc_component *component,
- 				   RK3308_ADC_CURRENT_CHARGE_MSK, 1);
- 		regmap_clear_bits(rk3308->regmap, RK3308_ADC_ANA_CON10(0),
- 				  RK3308_ADC_REF_EN);
-+		if (rk3308->codec_ver == ACODEC_VERSION_B) {
-+			regmap_update_bits(rk3308->regmap, RK3308_DAC_ANA_CON14,
-+					   RK3308_DAC_CURRENT_CHARGE_MSK, 1);
-+			regmap_clear_bits(rk3308->regmap, RK3308_DAC_ANA_CON14,
-+					  RK3308_DAC_VCM_LINEOUT_EN);
-+		}
- 		regmap_clear_bits(rk3308->regmap, RK3308_DAC_ANA_CON02,
- 				  RK3308_DAC_L_DAC_EN | RK3308_DAC_R_DAC_EN);
- 		msleep(20);	/* estimated value */
-@@ -831,6 +1021,8 @@ static const struct snd_soc_component_driver rk3308_codec_component_driver = {
+@@ -938,6 +1071,8 @@ static const struct snd_soc_component_driver rk3308_codec_component_driver = {
  	.num_dapm_widgets = ARRAY_SIZE(rk3308_codec_dapm_widgets),
  	.dapm_routes = rk3308_codec_dapm_routes,
  	.num_dapm_routes = ARRAY_SIZE(rk3308_codec_dapm_routes),
@@ -324,16 +241,7 @@ stages once a capture stream runs.
  };
  
  static const struct regmap_config rk3308_codec_regmap_config = {
-@@ -855,7 +1047,7 @@ static int rk3308_codec_get_version(struct rk3308_codec_priv *rk3308)
- 		break;
- 	case 0x3308:
- 		rk3308->codec_ver = ACODEC_VERSION_B;
--		return dev_err_probe(rk3308->dev, -EINVAL, "Chip version B not supported\n");
-+		break;
- 	case 0x3308c:
- 		rk3308->codec_ver = ACODEC_VERSION_C;
- 		break;
-@@ -867,36 +1059,6 @@ static int rk3308_codec_get_version(struct rk3308_codec_priv *rk3308)
+@@ -974,36 +1109,6 @@ static int rk3308_codec_get_version(struct rk3308_codec_priv *rk3308)
  	return 0;
  }
  
@@ -370,7 +278,7 @@ stages once a capture stream runs.
  static int rk3308_codec_platform_probe(struct platform_device *pdev)
  {
  	struct device_node *np = pdev->dev.of_node;
-@@ -910,6 +1072,7 @@ static int rk3308_codec_platform_probe(struct platform_device *pdev)
+@@ -1017,6 +1122,7 @@ static int rk3308_codec_platform_probe(struct platform_device *pdev)
  		return -ENOMEM;
  
  	rk3308->dev = dev;
@@ -378,7 +286,7 @@ stages once a capture stream runs.
  
  	rk3308->grf = syscon_regmap_lookup_by_phandle(np, "rockchip,grf");
  	if (IS_ERR(rk3308->grf))
-@@ -942,10 +1105,6 @@ static int rk3308_codec_platform_probe(struct platform_device *pdev)
+@@ -1049,10 +1155,6 @@ static int rk3308_codec_platform_probe(struct platform_device *pdev)
  
  	platform_set_drvdata(pdev, rk3308);
  

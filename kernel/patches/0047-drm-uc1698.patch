@@ -1,8 +1,8 @@
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index 63e89b2032ea32da05381d179f04c8b7baa90200..62b57088644c1ab3dbeab3fa6489d778351c6986 100644
+index 6b8174005bd1bc00a23231be29988144cb6b2183..1d90c45ad4d22c0eb865c8d8f7144f9c232510b5 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1817,6 +1817,8 @@ patternProperties:
+@@ -1819,6 +1819,8 @@ patternProperties:
      description: Ufi Space Co., Ltd.
    "^ugoos,.*":
      description: Ugoos Industrial Co., Ltd.

@@ -1,8 +1,8 @@
 diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
-index ffbc7f3861315164ad99eaf6dab6a63f22baa8e4..f66184892335353d057803222a8f902f48b50496 100644
+index 0cc289a7184ab1d99a9225d765fdc8cad4e948bd..195018e5b58214f70f44a9c919e3ad7f1ec67a10 100644
 --- a/arch/arm/Kconfig
 +++ b/arch/arm/Kconfig
-@@ -375,6 +375,8 @@ source "arch/arm/mach-axxia/Kconfig"
+@@ -373,6 +373,8 @@ source "arch/arm/mach-axxia/Kconfig"
  
  source "arch/arm/mach-bcm/Kconfig"
  
@@ -11,7 +11,7 @@ index ffbc7f3861315164ad99eaf6dab6a63f22baa8e4..f66184892335353d057803222a8f902f
  source "arch/arm/mach-berlin/Kconfig"
  
  source "arch/arm/mach-clps711x/Kconfig"
-@@ -1475,6 +1477,20 @@ config ARM_APPENDED_DTB
+@@ -1473,6 +1475,20 @@ config ARM_APPENDED_DTB
  	  location into r2 of a bootloader provided DTB is always preferable
  	  to this option.
  
@@ -33,7 +33,7 @@ index ffbc7f3861315164ad99eaf6dab6a63f22baa8e4..f66184892335353d057803222a8f902f
  	bool "Supplement the appended DTB with traditional ATAG information"
  	depends on ARM_APPENDED_DTB
 diff --git a/arch/arm/Kconfig.debug b/arch/arm/Kconfig.debug
-index 366f162e147d1199ddaebdb2c8cd6677e101efe0..e3336ff958b970fd4524f6fc2bc9c2fa82216318 100644
+index abcf14f10276be7a4dd6f49df31b441d96e147be..bad7b46613cf15832b19e4d358a25337350ca8a3 100644
 --- a/arch/arm/Kconfig.debug
 +++ b/arch/arm/Kconfig.debug
 @@ -1348,6 +1348,22 @@ choice

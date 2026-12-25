@@ -2,7 +2,7 @@
 title: "Kernel"
 ---
 
-The kernel is Linux 7.3.10 with four ports: to the Broadcom BCMRING family of processors, which the D40 thru D70 and the Polycom VVX series are built on; to the D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports; to the DSP Group DVF99 family, which the Edge B series is built on; and to the Rockchip RK3308 in 32-bit mode, which the Yealink T5x series is built on.  The Linux source is not in the repository: the build downloads the Linux 7.3.10 release and applies `kernel/`.
+The kernel is Linux 7.4 with four ports: to the Broadcom BCMRING family of processors, which the D40 thru D70 and the Polycom VVX series are built on; to the D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports; to the DSP Group DVF99 family, which the Edge B series is built on; and to the Rockchip RK3308 in 32-bit mode, which the Yealink T5x series is built on.  The Linux source is not in the repository: the build downloads the Linux 7.4 release and applies `kernel/`.
 
 All four ports are in one source tree, and the build makes five kernels of the tree: one for the seven Digium BCMRING phones, one for the VVX series, one for the D80, one for the Edge B series, and one for the T5x series.  `nix/kernel.nix` is the recipe.
 
@@ -10,7 +10,7 @@ All four ports are in one source tree, and the build makes five kernels of the t
 
 | Path | Contents |
 | --- | --- |
-| `kernel/patches/` | Changes to files that exist in Linux 7.3.10, one patch file for each feature, applied in the order of their file names. |
+| `kernel/patches/` | Changes to files that exist in Linux 7.4, one patch file for each feature, applied in the order of their file names. |
 | `kernel/files/` | Files that the ports add, at the paths they have in the kernel tree. |
 | `kernel/configs/` | Kernel configurations.  The BCMRING phones' kernel uses `bcmring_tiny_defconfig`, the VVX's `bcmring_tiny_defconfig` with the fragment `vvx.config`, the D80's `d80_defconfig`, the Edge B series' `edge_b_defconfig`, and the T5x series' `t5x_defconfig`.  `bcmring_defconfig` is a larger configuration that the firmware build does not use. |
 
@@ -81,7 +81,7 @@ For Wi-Fi, the firmware's module list (`crates/opendeskphone/src/init/modules.rs
 
 - **Sound is one PCM device, and a mixer control selects the path.**  The control `Audio Path` of the ZL38040 driver selects `Speaker`, `Handset`, `Headset`, or `Bluetooth`.  `Master Playback Volume` starts at 0, which is silence.  The PCM device is stereo, with the voice in the left channel in both directions.
 - **The panel is mounted upside down.**  The first line of the frame buffer is at the bottom of the screen as the phone is viewed (`rotation = <180>`).  The kernel does not rotate the picture, and the touchscreen reports positions in the frame buffer's coordinates.
-- **`CONFIG_DRM_IMX_PARALLEL_DISPLAY` is on only to make the kernel link.**  In Linux 7.3.10, the LVDS driver (`CONFIG_DRM_IMX_LDB`) needs `CONFIG_DRM_DISPLAY_HELPER` and does not select it.  The parallel display driver, which the phone does not use, does.
+- **`CONFIG_DRM_IMX_PARALLEL_DISPLAY` is on only to make the kernel link.**  In Linux 7.4, the LVDS driver (`CONFIG_DRM_IMX_LDB`) needs `CONFIG_DRM_DISPLAY_HELPER` and does not select it.  The parallel display driver, which the phone does not use, does.
 - **`make dtbs_check` reports two problems in the device tree.**  The panel has no compatible for its part, which is unknown.  The Ethernet switch has an `mdio` node, which the driver requires and the binding allows only for a switch on the other kind of bus.
 
 ## The Edge B series' kernel
@@ -170,14 +170,14 @@ One kernel serves the series, and only the device tree differs.  In `kernel/file
 
 ## Working on the kernel
 
-The ports are developed in a git checkout of the Linux `v7.3.10` tag, outside the repository, and `kernel/patches`, `kernel/files`, and `kernel/configs` are generated from that checkout.  To create the checkout with the ports applied:
+The ports are developed in a git checkout of the Linux `v7.4` tag, outside the repository, and `kernel/patches`, `kernel/files`, and `kernel/configs` are generated from that checkout.  To create the checkout with the ports applied:
 
 ```sh
-git clone --depth 1 --branch v7.3.10 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git ~/linux-bcmring
+git clone --depth 1 --branch v7.4 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git ~/linux-bcmring
 cp -r --no-preserve=mode "$(nix build .#kernel-source --no-link --print-out-paths)"/. ~/linux-bcmring/
 ```
 
-The checkout's `HEAD` stays at `v7.3.10`, so `git status` and `git diff` in the checkout show exactly the ports.
+The checkout's `HEAD` stays at `v7.4`, so `git status` and `git diff` in the checkout show exactly the ports.
 
 After editing the checkout, write the changes to a patch and build:
 

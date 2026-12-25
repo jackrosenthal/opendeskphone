@@ -6,7 +6,7 @@ configured to have it.
 
 --- a/drivers/bluetooth/hci_bcm.c
 +++ b/drivers/bluetooth/hci_bcm.c
-@@ -643,6 +643,10 @@
+@@ -643,6 +643,10 @@ static int bcm_setup(struct hci_uart *hu)
  
  		memcpy(&params, bcm->dev->i2s_int_params, sizeof(params));
  		btbcm_write_i2s_pcm_int_params(hu->hdev, &params);
@@ -19,7 +19,7 @@ configured to have it.
  	err = btbcm_finalize(hu->hdev, &fw_load_done, use_autobaud_mode);
 --- a/drivers/bluetooth/hci_h5.c
 +++ b/drivers/bluetooth/hci_h5.c
-@@ -980,6 +980,8 @@
+@@ -979,6 +979,8 @@ static int h5_btrtl_setup(struct h5 *h5)
  		goto out_free;
  
  	btrtl_set_quirks(h5->hu->hdev, btrtl_dev);
@@ -30,7 +30,7 @@ configured to have it.
  	btrtl_free(btrtl_dev);
 --- a/drivers/bluetooth/hci_qca.c
 +++ b/drivers/bluetooth/hci_qca.c
-@@ -2101,10 +2101,13 @@
+@@ -2108,10 +2108,13 @@ static int qca_setup(struct hci_uart *hu)
  	}
  
  	/* Setup bdaddr */

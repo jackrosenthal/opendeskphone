@@ -7,7 +7,7 @@ GPIO.  Add a property for the booster ratio, which those phones set to
 x4, and send the Set Booster command only when the property is present.
 
 diff --git a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
-index 5800eadf6fcf0e5a1a0511bf01cded032c857211..c1bb437a3a3f80b47e5fd8f49fa77631f4fa9b2d 100644
+index 8990392b86fd4b45728e62dc786fd9fe97c07e6a..a294176f17dfbc335a420e006c5b9dfc3463debe 100644
 --- a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
 +++ b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
 @@ -53,6 +53,13 @@ properties:
@@ -25,10 +25,10 @@ index 5800eadf6fcf0e5a1a0511bf01cded032c857211..c1bb437a3a3f80b47e5fd8f49fa77631
      maxItems: 1
      description:
 diff --git a/drivers/gpu/drm/sitronix/st7571.c b/drivers/gpu/drm/sitronix/st7571.c
-index 675dc9560a2d45a0bcbea8c459f664d3d114297a..b28028346cfd2277a94f4e5dfe7aa11bb3f4f8c5 100644
+index 0f13cfbe5d7dd486e4c4012ae440ffd849717259..1fc6d08f8a64075e379982d607b3da3b5bd51c9f 100644
 --- a/drivers/gpu/drm/sitronix/st7571.c
 +++ b/drivers/gpu/drm/sitronix/st7571.c
-@@ -71,6 +71,10 @@
+@@ -70,6 +70,10 @@
  /* ST7567 commands */
  #define ST7567_SET_LCD_BIAS(m) (0xa2 | FIELD_PREP(GENMASK(0, 0), (m)))
  #define ST7567_SET_START_LINE(l) (0x40 | FIELD_PREP(GENMASK(5, 0), (l)))
@@ -39,7 +39,7 @@ index 675dc9560a2d45a0bcbea8c459f664d3d114297a..b28028346cfd2277a94f4e5dfe7aa11b
  
  #define ST7567_RAM_PAGES 9
  #define ST7567_RAM_COLUMNS 132
-@@ -743,6 +747,12 @@ static int st7567_parse_dt(struct st7571_device *st7567)
+@@ -742,6 +746,12 @@ static int st7567_parse_dt(struct st7571_device *st7567)
  		return dev_err_probe(dev, -EINVAL, "Invalid contrast %u\n",
  				     st7567->contrast);
  
@@ -52,7 +52,7 @@ index 675dc9560a2d45a0bcbea8c459f664d3d114297a..b28028346cfd2277a94f4e5dfe7aa11b
  	st7567->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
  	if (IS_ERR(st7567->reset))
  		return dev_err_probe(dev, PTR_ERR(st7567->reset),
-@@ -823,7 +833,14 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+@@ -822,7 +832,14 @@ static int st7567_lcd_init(struct st7571_device *st7567)
  		ST7571_SET_CONTRAST_LSB(st7567->contrast),
  
  		ST7567_SET_START_LINE(st7567->startline),
@@ -67,7 +67,7 @@ index 675dc9560a2d45a0bcbea8c459f664d3d114297a..b28028346cfd2277a94f4e5dfe7aa11b
  		ST7571_SET_POWER(0x4),	/* Power Control, VC: ON, VR: OFF, VF: OFF */
  		ST7571_SET_POWER(0x6),	/* Power Control, VC: ON, VR: ON, VF: OFF */
  		ST7571_SET_POWER(0x7),	/* Power Control, VC: ON, VR: ON, VF: ON */
-@@ -834,13 +851,29 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+@@ -833,13 +850,29 @@ static int st7567_lcd_init(struct st7571_device *st7567)
  
  	int ret;
  

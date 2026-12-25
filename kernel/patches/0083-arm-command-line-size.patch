@@ -7,6 +7,17 @@ of 23 partitions in a line of 950 characters, which leaves 72 for bootargs.
 
 The layout of the old struct param_struct keeps the size of 1024.
 
+--- a/arch/arm/boot/compressed/Makefile
++++ b/arch/arm/boot/compressed/Makefile
+@@ -71,7 +71,7 @@ libfdt_objs := fdt_rw.o fdt_ro.o fdt_wip.o fdt.o
+ 
+ ifeq ($(CONFIG_ARM_ATAG_DTB_COMPAT),y)
+ CFLAGS_REMOVE_atags_to_fdt.o += -Wframe-larger-than=${CONFIG_FRAME_WARN}
+-CFLAGS_atags_to_fdt.o += -Wframe-larger-than=1280
++CFLAGS_atags_to_fdt.o += -Wframe-larger-than=2304
+ OBJS	+= $(libfdt_objs) atags_to_fdt.o
+ endif
+ ifeq ($(CONFIG_USE_OF),y)
 --- a/arch/arm/include/uapi/asm/setup.h
 +++ b/arch/arm/include/uapi/asm/setup.h
 @@ -17,7 +17,7 @@
@@ -29,14 +40,3 @@ The layout of the old struct param_struct keeps the size of 1024.
  };
  
  static struct tag * __init memtag(struct tag *tag, unsigned long start, unsigned long size)
---- a/arch/arm/boot/compressed/Makefile
-+++ b/arch/arm/boot/compressed/Makefile
-@@ -79,7 +79,7 @@ libfdt_objs := fdt_rw.o fdt_ro.o fdt_wip
- 
- ifeq ($(CONFIG_ARM_ATAG_DTB_COMPAT),y)
- CFLAGS_REMOVE_atags_to_fdt.o += -Wframe-larger-than=${CONFIG_FRAME_WARN}
--CFLAGS_atags_to_fdt.o += -Wframe-larger-than=1280
-+CFLAGS_atags_to_fdt.o += -Wframe-larger-than=2304
- OBJS	+= $(libfdt_objs) atags_to_fdt.o
- endif
- ifeq ($(CONFIG_USE_OF),y)

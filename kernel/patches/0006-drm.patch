@@ -1,8 +1,8 @@
 diff --git a/drivers/gpu/drm/pl111/pl111_display.c b/drivers/gpu/drm/pl111/pl111_display.c
-index 5d10bc5fdf1f64f55faa2dfcfa64ada8031c0154..d74d5555f310c6d1c0a3d27de9b77167968b8dbc 100644
+index f5fe5c5e0df3188c5bc55374c4809bae661352ea..d3828c7c31de2653da2395fbd0d74446e0dba03c 100644
 --- a/drivers/gpu/drm/pl111/pl111_display.c
 +++ b/drivers/gpu/drm/pl111/pl111_display.c
-@@ -136,6 +136,15 @@ static void pl111_display_enable(struct drm_simple_display_pipe *pipe,
+@@ -157,6 +157,15 @@ static void pl111_crtc_helper_atomic_enable(struct drm_crtc *crtc,
  	u32 cpl, tim2;
  	int ret;
  
@@ -18,7 +18,7 @@ index 5d10bc5fdf1f64f55faa2dfcfa64ada8031c0154..d74d5555f310c6d1c0a3d27de9b77167
  	ret = clk_set_rate(priv->clk, mode->clock * 1000);
  	if (ret) {
  		drm_err(drm,
-@@ -143,8 +152,6 @@ static void pl111_display_enable(struct drm_simple_display_pipe *pipe,
+@@ -164,8 +173,6 @@ static void pl111_crtc_helper_atomic_enable(struct drm_crtc *crtc,
  			mode->clock * 1000, ret);
  	}
  

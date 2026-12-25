@@ -2,7 +2,7 @@ ARM: dts: rockchip: add the Yealink T5x phones
 
 --- a/Documentation/devicetree/bindings/arm/rockchip.yaml
 +++ b/Documentation/devicetree/bindings/arm/rockchip.yaml
-@@ -1409,6 +1409,11 @@ properties:
+@@ -1433,6 +1433,11 @@ properties:
            - const: xunlong,orangepi-cm5
            - const: rockchip,rk3588s
  

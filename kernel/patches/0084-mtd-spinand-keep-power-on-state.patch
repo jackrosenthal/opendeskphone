@@ -20,7 +20,7 @@ OTP mode, because the checks for errors were inverted.
 
 --- a/drivers/mtd/nand/spi/core.c
 +++ b/drivers/mtd/nand/spi/core.c
-@@ -164,7 +164,7 @@ static int spinand_get_cfg(struct spinan
+@@ -164,7 +164,7 @@ static int spinand_get_cfg(struct spinand_device *spinand, u8 *cfg)
  static int spinand_set_cfg(struct spinand_device *spinand, u8 cfg)
  {
  	struct nand_device *nand = spinand_to_nand(spinand);
@@ -29,7 +29,7 @@ OTP mode, because the checks for errors were inverted.
  
  	if (WARN_ON(spinand->cur_target < 0 ||
  		    spinand->cur_target >= nand->memorg.ntargets))
-@@ -173,7 +173,10 @@ static int spinand_set_cfg(struct spinan
+@@ -173,7 +173,10 @@ static int spinand_set_cfg(struct spinand_device *spinand, u8 cfg)
  	if (spinand->cfg_cache[spinand->cur_target] == cfg)
  		return 0;
  
@@ -41,7 +41,7 @@ OTP mode, because the checks for errors were inverted.
  	if (ret)
  		return ret;
  
-@@ -310,6 +313,54 @@ static int spinand_ecc_enable(struct spi
+@@ -310,6 +313,54 @@ static int spinand_ecc_enable(struct spinand_device *spinand,
  			       enable ? CFG_ECC_ENABLE : 0);
  }
  
@@ -96,7 +96,7 @@ OTP mode, because the checks for errors were inverted.
  static int spinand_cont_read_enable(struct spinand_device *spinand,
  				    bool enable)
  {
-@@ -744,16 +795,8 @@ static int spinand_lock_block(struct spi
+@@ -744,16 +795,8 @@ static int spinand_lock_block(struct spinand_device *spinand, u8 lock)
  	return spinand_write_reg_op(spinand, REG_BLOCK_LOCK, lock);
  }
  
@@ -115,7 +115,7 @@ OTP mode, because the checks for errors were inverted.
  {
  	struct nand_device *nand = spinand_to_nand(spinand);
  	u8 status;
-@@ -784,15 +827,26 @@ int spinand_read_page(struct spinand_dev
+@@ -784,15 +827,26 @@ int spinand_read_page(struct spinand_device *spinand,
  }
  
  /**
@@ -145,7 +145,7 @@ OTP mode, because the checks for errors were inverted.
  {
  	struct nand_device *nand = spinand_to_nand(spinand);
  	u8 status;
-@@ -827,6 +881,25 @@ int spinand_write_page(struct spinand_de
+@@ -827,6 +881,25 @@ int spinand_write_page(struct spinand_device *spinand,
  	return nand_ecc_finish_io_req(nand, (struct nand_page_io_req *)req);
  }
  
@@ -171,7 +171,7 @@ OTP mode, because the checks for errors were inverted.
  static int spinand_mtd_regular_page_read(struct mtd_info *mtd, loff_t from,
  					 struct mtd_oob_ops *ops,
  					 unsigned int *max_bitflips)
-@@ -973,6 +1046,7 @@ end_cont_read:
+@@ -973,6 +1046,7 @@ static int spinand_mtd_continuous_page_read(struct mtd_info *mtd, loff_t from,
  	 * when we expect them to, so take the register based approach.
  	 */
  	spinand_cont_read_enable(spinand, false);
@@ -179,7 +179,7 @@ OTP mode, because the checks for errors were inverted.
  
  	return ret;
  }
-@@ -1060,6 +1134,7 @@ static int spinand_mtd_read(struct mtd_i
+@@ -1060,6 +1134,7 @@ static int spinand_mtd_read(struct mtd_info *mtd, loff_t from,
  			mtd->ecc_stats.corrected - old_stats.corrected;
  	}
  
@@ -187,7 +187,7 @@ OTP mode, because the checks for errors were inverted.
  	mutex_unlock(&spinand->lock);
  
  	return ret ? ret : max_bitflips;
-@@ -1095,14 +1170,30 @@ static int spinand_mtd_write(struct mtd_
+@@ -1095,14 +1170,30 @@ static int spinand_mtd_write(struct mtd_info *mtd, loff_t to,
  		ops->oobretlen += iter.req.ooblen;
  	}
  
@@ -218,7 +218,7 @@ OTP mode, because the checks for errors were inverted.
  	u8 marker[2] = { };
  	struct nand_page_io_req req = {
  		.type = NAND_PAGE_READ,
-@@ -1110,7 +1201,7 @@ static bool spinand_isbad(struct nand_de
+@@ -1110,7 +1201,7 @@ static bool spinand_isbad(struct nand_device *nand, const struct nand_pos *pos)
  		.ooblen = sizeof(marker),
  		.ooboffs = 0,
  		.oobbuf.in = marker,
@@ -227,7 +227,7 @@ OTP mode, because the checks for errors were inverted.
  	};
  	int ret;
  
-@@ -1123,6 +1214,9 @@ static bool spinand_isbad(struct nand_de
+@@ -1123,6 +1214,9 @@ static bool spinand_isbad(struct nand_device *nand, const struct nand_pos *pos)
  		spinand_read_page(spinand, &req);
  	}
  
@@ -237,7 +237,7 @@ OTP mode, because the checks for errors were inverted.
  	if (marker[0] != 0xff || marker[1] != 0xff)
  		return true;
  
-@@ -1139,6 +1233,7 @@ static int spinand_mtd_block_isbad(struc
+@@ -1139,6 +1233,7 @@ static int spinand_mtd_block_isbad(struct mtd_info *mtd, loff_t offs)
  	nanddev_offs_to_pos(nand, offs, &pos);
  	mutex_lock(&spinand->lock);
  	ret = nanddev_isbad(nand, &pos);
@@ -245,7 +245,7 @@ OTP mode, because the checks for errors were inverted.
  	mutex_unlock(&spinand->lock);
  
  	return ret;
-@@ -1154,7 +1249,7 @@ static int spinand_markbad(struct nand_d
+@@ -1154,7 +1249,7 @@ static int spinand_markbad(struct nand_device *nand, const struct nand_pos *pos)
  		.ooboffs = 0,
  		.ooblen = sizeof(marker),
  		.oobbuf.out = marker,
@@ -254,7 +254,7 @@ OTP mode, because the checks for errors were inverted.
  	};
  	int ret;
  
-@@ -1182,6 +1277,7 @@ static int spinand_mtd_block_markbad(str
+@@ -1182,6 +1277,7 @@ static int spinand_mtd_block_markbad(struct mtd_info *mtd, loff_t offs)
  	nanddev_offs_to_pos(nand, offs, &pos);
  	mutex_lock(&spinand->lock);
  	ret = nanddev_markbad(nand, &pos);
@@ -262,7 +262,7 @@ OTP mode, because the checks for errors were inverted.
  	mutex_unlock(&spinand->lock);
  
  	return ret;
-@@ -1224,6 +1320,7 @@ static int spinand_mtd_erase(struct mtd_
+@@ -1224,6 +1320,7 @@ static int spinand_mtd_erase(struct mtd_info *mtd,
  
  	mutex_lock(&spinand->lock);
  	ret = nanddev_mtd_erase(mtd, einfo);
@@ -270,7 +270,7 @@ OTP mode, because the checks for errors were inverted.
  	mutex_unlock(&spinand->lock);
  
  	return ret;
-@@ -1239,6 +1336,7 @@ static int spinand_mtd_block_isreserved(
+@@ -1239,6 +1336,7 @@ static int spinand_mtd_block_isreserved(struct mtd_info *mtd, loff_t offs)
  	nanddev_offs_to_pos(nand, offs, &pos);
  	mutex_lock(&spinand->lock);
  	ret = nanddev_isreserved(nand, &pos);
@@ -278,7 +278,7 @@ OTP mode, because the checks for errors were inverted.
  	mutex_unlock(&spinand->lock);
  
  	return ret;
-@@ -1891,7 +1989,7 @@ static void spinand_mtd_resume(struct mt
+@@ -1892,7 +1990,7 @@ static void spinand_mtd_resume(struct mtd_info *mtd)
  	if (ret)
  		return;
  
@@ -287,7 +287,7 @@ OTP mode, because the checks for errors were inverted.
  }
  
  static int spinand_mtd_suspend(struct mtd_info *mtd)
-@@ -1971,11 +2069,14 @@ static int spinand_init(struct spinand_d
+@@ -1972,11 +2070,14 @@ static int spinand_init(struct spinand_device *spinand)
  	nand->ecc.defaults.engine_type = NAND_ECC_ENGINE_TYPE_ON_DIE;
  	nand->ecc.ondie_engine = &spinand_ondie_ecc_engine;
  
@@ -305,7 +305,7 @@ OTP mode, because the checks for errors were inverted.
  	 * ECC initialization must have happened previously.
 --- a/drivers/mtd/nand/spi/esmt.c
 +++ b/drivers/mtd/nand/spi/esmt.c
-@@ -197,15 +197,15 @@ static int f50l1g41lb_otp_lock(struct sp
+@@ -145,15 +145,15 @@ static int f50l1g41lb_otp_lock(struct spinand_device *spinand, loff_t from,
  
  	ret = spinand_upd_cfg(spinand, ESMT_F50L1G41LB_CFG_OTP_LOCK,
  			      ESMT_F50L1G41LB_CFG_OTP_LOCK);
@@ -326,7 +326,7 @@ OTP mode, because the checks for errors were inverted.
  	ret = spinand_wait(spinand,
 --- a/drivers/mtd/nand/spi/micron.c
 +++ b/drivers/mtd/nand/spi/micron.c
-@@ -292,15 +292,15 @@ static int mt29f2g01abagd_otp_lock(struc
+@@ -259,15 +259,15 @@ static int mt29f2g01abagd_otp_lock(struct spinand_device *spinand, loff_t from,
  	ret = spinand_upd_cfg(spinand,
  			      MICRON_MT29F2G01ABAGD_CFG_OTP_LOCK,
  			      MICRON_MT29F2G01ABAGD_CFG_OTP_LOCK);

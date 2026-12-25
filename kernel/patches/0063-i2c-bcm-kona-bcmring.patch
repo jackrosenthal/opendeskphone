@@ -70,7 +70,7 @@ index 7a694af90fc623e03b818fa9b7e1921344f03e73..a561205a69d9cb62f8fca048add8ee4e
  
    clock-frequency:
 diff --git a/drivers/i2c/busses/Kconfig b/drivers/i2c/busses/Kconfig
-index 72b6288148f7ae65abcd289654e47bc4bb824c7f..ec82e3ea98f7e42f279e95a6c54480e7a723ef33 100644
+index 165f7ee5eb7ba8ed69ad888543fae49d29a6e527..c433bcef46a94de53138bcb71169bffa35aee1af 100644
 --- a/drivers/i2c/busses/Kconfig
 +++ b/drivers/i2c/busses/Kconfig
 @@ -494,11 +494,12 @@ config I2C_BCM_IPROC
@@ -89,7 +89,7 @@ index 72b6288148f7ae65abcd289654e47bc4bb824c7f..ec82e3ea98f7e42f279e95a6c54480e7
  	  If you do not need KONA I2C interface, say N.
  
 diff --git a/drivers/i2c/busses/i2c-bcm-kona.c b/drivers/i2c/busses/i2c-bcm-kona.c
-index d4f287b31fd769a9d88e044424fe99224702a9d7..74716d8bfd23a3801e898d39b18efb73a4dd17d0 100644
+index 0d52f3724c93708164b10a7eb0d45b4926d8b40f..f1095e9fcc20ca576a976d5a67c8ad3c061c3508 100644
 --- a/drivers/i2c/busses/i2c-bcm-kona.c
 +++ b/drivers/i2c/busses/i2c-bcm-kona.c
 @@ -1,6 +1,7 @@
@@ -327,7 +327,7 @@ index d4f287b31fd769a9d88e044424fe99224702a9d7..74716d8bfd23a3801e898d39b18efb73
 +	unsigned long rate;
  
  	/* Allocate memory for private data structure */
- 	dev = devm_kzalloc(&pdev->dev, sizeof(*dev), GFP_KERNEL);
+ 	dev = devm_kzalloc_obj(&pdev->dev, *dev);
 @@ -748,6 +842,9 @@ static int bcm_kona_i2c_probe(struct platform_device *pdev)
  	platform_set_drvdata(pdev, dev);
  	dev->device = &pdev->dev;

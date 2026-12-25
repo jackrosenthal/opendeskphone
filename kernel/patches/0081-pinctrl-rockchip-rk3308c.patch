@@ -91,7 +91,7 @@ the chip RK3308BS.
  	default:
  		dev_err(dev, "unsupported pinctrl drive type: %d\n", drv_type);
  		return -EINVAL;
-@@ -4724,7 +4762,7 @@ static int rk3308_soc_data_init(struct rockchip_pinctrl *info)
+@@ -4725,7 +4763,7 @@ static int rk3308_soc_data_init(struct rockchip_pinctrl *info)
  {
  	struct rockchip_pin_ctrl *ctrl = info->ctrl;
  	unsigned int chip_id;
@@ -100,7 +100,7 @@ the chip RK3308BS.
  
  	ret = regmap_read(info->regmap_base, RK3308_GRF_CHIP_ID, &chip_id);
  	if (ret)
-@@ -4745,6 +4783,12 @@ static int rk3308_soc_data_init(struct rockchip_pinctrl *info)
+@@ -4746,6 +4784,12 @@ static int rk3308_soc_data_init(struct rockchip_pinctrl *info)
  		ret = rk3308b_soc_sel_src_init(info);
  		if (ret)
  			return ret;

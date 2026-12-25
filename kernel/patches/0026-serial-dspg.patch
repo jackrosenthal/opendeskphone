@@ -6,10 +6,10 @@ its ports the same, so the two cannot register ports together.  As for
 other recent drivers, the port type is not a new PORT_* value.
 
 diff --git a/drivers/tty/serial/Kconfig b/drivers/tty/serial/Kconfig
-index bf680d22199b140244181d672da5488a48f981ce..817cb8a3ce4d3ec2e6371f598ce8b280562ca58d 100644
+index 3864cef711a667b294f3205c220b3ab34aa3d2c9..2acac38b187178f4dc3098d8fa84285b04919c4a 100644
 --- a/drivers/tty/serial/Kconfig
 +++ b/drivers/tty/serial/Kconfig
-@@ -1545,6 +1545,26 @@ config SERIAL_LITEUART_CONSOLE
+@@ -1555,6 +1555,26 @@ config SERIAL_LITEUART_CONSOLE
  	  and warnings and which allows logins in single user mode).
  	  Otherwise, say 'N'.
  
@@ -37,10 +37,10 @@ index bf680d22199b140244181d672da5488a48f981ce..817cb8a3ce4d3ec2e6371f598ce8b280
  	tristate "Sunplus UART support"
  	depends on ARCH_SUNPLUS || COMPILE_TEST
 diff --git a/drivers/tty/serial/Makefile b/drivers/tty/serial/Makefile
-index bba7b21a4a1d32b36808b2b457b2dc56318e7ed2..4447dd7ac619d51f709cdc0dd81faf0c5ab96174 100644
+index d63b126f40caf55b44c9ac2e6a484a0c13ca1b57..ce298b64b9bc4d7b14fc676ea52064fc40dfaa42 100644
 --- a/drivers/tty/serial/Makefile
 +++ b/drivers/tty/serial/Makefile
-@@ -83,6 +83,7 @@ obj-$(CONFIG_SERIAL_SPRD)		+= sprd_serial.o
+@@ -84,6 +84,7 @@ obj-$(CONFIG_SERIAL_SPRD)		+= sprd_serial.o
  obj-$(CONFIG_SERIAL_ST_ASC)		+= st-asc.o
  obj-$(CONFIG_SERIAL_STM32)		+= stm32-usart.o
  obj-$(CONFIG_SERIAL_SUNPLUS)		+= sunplus-uart.o

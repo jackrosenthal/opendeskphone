@@ -1,8 +1,8 @@
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 67fc671341003f6f48bedd136b6ed2c459f346fb..6e6cbabffef7fbed042096d39829e32fafcfbefb 100644
+index 7a520b4d60fef345fb20ef4c530244d96137c349..2be3488f5ef596156762c90821569fa8c98e0114 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -137,6 +137,16 @@ config DRM_PANEL_CHIPWEALTH_CH13726A
+@@ -138,6 +138,16 @@ config DRM_PANEL_CHIPWEALTH_CH13726A
  	  Say Y here if you want to enable support for ChipWealth
  	  CH13726A-based display panels.
  
@@ -20,7 +20,7 @@ index 67fc671341003f6f48bedd136b6ed2c459f346fb..6e6cbabffef7fbed042096d39829e32f
  	tristate "EBBG FT8719 panel driver"
  	depends on GPIOLIB
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 3b523cf37833067c3b0b02ffd90694c3558f0741..94180cad74a67387830d9a23bf11911c7806433d 100644
+index da5175909d5409ecc435bd48369d57e55f3b4298..1be4a4d9ca5631381ee415a447d94f63f0da228d 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
 @@ -12,6 +12,7 @@ obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_LL2) += panel-boe-tv101wum-ll2.o

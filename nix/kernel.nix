@@ -1,4 +1,4 @@
-# Linux v7.3.10 with the ports to the phones: kernel/patches applied in
+# Linux v7.4 with the ports to the phones: kernel/patches applied in
 # name order, kernel/files copied over the tree, configured from
 # kernel/configs.  The one source tree has all the ports, and this file
 # builds one kernel of it; nix/default.nix calls it once for each:
@@ -76,7 +76,9 @@
   depmod ? false,
 }:
 let
-  version = "7.3.10";
+  version = "7.4";
+  # The kernel names the module directory with all three numbers.
+  modDirVersion = lib.versions.pad 3 version;
   cross = pkgsCross.arm-embedded.buildPackages;
   patchDir = kernelSrc + "/patches";
   patches = map (n: patchDir + "/${n}") (
@@ -99,7 +101,7 @@ let
   ];
   src = fetchurl {
     url = "mirror://kernel/linux/kernel/v7.x/linux-${version}.tar.xz";
-    hash = "sha256-QtDpenVz83e5jzcraaccTnVRyWlJN5FxNPB21JYQMKE=";
+    hash = "sha256-WeSkSScQEgwru7QwiiMBN9QOXDrd/aZW70QxU/AsXbY=";
   };
 
   applyPort = ''
@@ -107,8 +109,8 @@ let
     cp ${kernelSrc + "/configs"}/* arch/arm/configs/
   '';
 
-  # The v7.3.10 tree with the ports applied and nothing built: what a developer
-  # copies over a git checkout of v7.3.10 to work on them
+  # The v7.4 tree with the ports applied and nothing built: what a developer
+  # copies over a git checkout of v7.4 to work on them
   # (docs/src/content/docs/dev-guide/kernel.md).
   source = stdenv.mkDerivation {
     pname = "linux-opendeskphone-source";
@@ -183,12 +185,12 @@ stdenv.mkDerivation {
     make $makeFlags INSTALL_MOD_PATH=$out INSTALL_MOD_STRIP=1 DEPMOD=true modules_install
     rm -f $out/lib/modules/*/build $out/lib/modules/*/source
     ${lib.optionalString depmod ''
-      depmod --basedir $out ${version}
+      depmod --basedir $out ${modDirVersion}
       # Only the text index is read; the others are for a `modprobe` that
       # the root file system does not have.
-      find $out/lib/modules/${version} -maxdepth 1 -name 'modules.*' \
+      find $out/lib/modules/${modDirVersion} -maxdepth 1 -name 'modules.*' \
         ! -name modules.dep ! -name modules.order ! -name modules.builtin -delete
-      test -s $out/lib/modules/${version}/modules.dep
+      test -s $out/lib/modules/${modDirVersion}/modules.dep
     ''}
     runHook postInstall
   '';

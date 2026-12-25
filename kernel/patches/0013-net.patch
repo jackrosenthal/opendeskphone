@@ -63,10 +63,10 @@ index 10cc1c92ecfc68272048a931bbe8449fa1245c4f..82befc9c535d836b048fcd9544181721
  obj-$(CONFIG_BCMGENET) += genet/
  obj-$(CONFIG_BNX2) += bnx2.o
 diff --git a/drivers/net/phy/broadcom.c b/drivers/net/phy/broadcom.c
-index d1a4edb34ad2efc3b7eb55fea612acef3627d3a8..99bc886335dc118d19487488d94eed5cab636c9d 100644
+index 9085b72e322f40f3bf83d02c94575422ef0f2e15..dd56c5764f837334faa513806f7be0b41b135533 100644
 --- a/drivers/net/phy/broadcom.c
 +++ b/drivers/net/phy/broadcom.c
-@@ -1260,6 +1260,68 @@ static void bcm54xx_link_change_notify(struct phy_device *phydev)
+@@ -1266,6 +1266,68 @@ static void bcm54xx_link_change_notify(struct phy_device *phydev)
  	bcm_phy_write_exp(phydev, MII_BCM54XX_EXP_EXP08, ret);
  }
  
@@ -135,7 +135,7 @@ index d1a4edb34ad2efc3b7eb55fea612acef3627d3a8..99bc886335dc118d19487488d94eed5c
  static int lre_read_master_slave(struct phy_device *phydev)
  {
  	int cfg = MASTER_SLAVE_CFG_UNKNOWN, state;
-@@ -1749,6 +1811,16 @@ static struct phy_driver broadcom_drivers[] = {
+@@ -1755,6 +1817,16 @@ static struct phy_driver broadcom_drivers[] = {
  	.config_intr    = bcm_phy_config_intr,
  	.handle_interrupt = bcm_phy_handle_interrupt,
  	.link_change_notify	= bcm54xx_link_change_notify,
@@ -152,7 +152,7 @@ index d1a4edb34ad2efc3b7eb55fea612acef3627d3a8..99bc886335dc118d19487488d94eed5c
  } };
  
  module_phy_driver(broadcom_drivers);
-@@ -1775,6 +1847,7 @@ static const struct mdio_device_id __maybe_unused broadcom_tbl[] = {
+@@ -1781,6 +1853,7 @@ static const struct mdio_device_id __maybe_unused broadcom_tbl[] = {
  	{ PHY_ID_MATCH_MODEL(PHY_ID_BCM53125) },
  	{ PHY_ID_MATCH_MODEL(PHY_ID_BCM53128) },
  	{ PHY_ID_MATCH_MODEL(PHY_ID_BCM89610) },

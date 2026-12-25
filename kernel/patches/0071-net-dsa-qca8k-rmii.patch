@@ -2,7 +2,7 @@ net: dsa: qca8k: support RMII on CPU port 0
 
 --- a/drivers/net/dsa/qca/qca8k-8xxx.c
 +++ b/drivers/net/dsa/qca/qca8k-8xxx.c
-@@ -1327,7 +1327,8 @@ qca8k_phylink_mac_config(struct phylink_
+@@ -1339,7 +1339,8 @@ qca8k_phylink_mac_config(struct phylink_config *config, unsigned int mode,
  
  	switch (port) {
  	case 0: /* 1st CPU port */
@@ -12,7 +12,7 @@ net: dsa: qca8k: support RMII on CPU port 0
  		    state->interface != PHY_INTERFACE_MODE_RGMII_ID &&
  		    state->interface != PHY_INTERFACE_MODE_RGMII_TXID &&
  		    state->interface != PHY_INTERFACE_MODE_RGMII_RXID &&
-@@ -1368,6 +1369,9 @@ qca8k_phylink_mac_config(struct phylink_
+@@ -1380,6 +1381,9 @@ qca8k_phylink_mac_config(struct phylink_config *config, unsigned int mode,
  	}
  
  	switch (state->interface) {
@@ -22,7 +22,7 @@ net: dsa: qca8k: support RMII on CPU port 0
  	case PHY_INTERFACE_MODE_RGMII:
  	case PHY_INTERFACE_MODE_RGMII_ID:
  	case PHY_INTERFACE_MODE_RGMII_TXID:
-@@ -1403,6 +1407,8 @@ static void qca8k_phylink_get_caps(struc
+@@ -1415,6 +1419,8 @@ static void qca8k_phylink_get_caps(struct dsa_switch *ds, int port,
  	switch (port) {
  	case 0: /* 1st CPU port */
  		phy_interface_set_rgmii(config->supported_interfaces);

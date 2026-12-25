@@ -6,7 +6,7 @@ as the vendor's drivers do.
 
 --- a/drivers/net/dsa/qca/qca8k-8xxx.c
 +++ b/drivers/net/dsa/qca/qca8k-8xxx.c
-@@ -1126,6 +1126,13 @@
+@@ -1138,6 +1138,13 @@ qca8k_setup_of_pws_reg(struct qca8k_priv *priv)
  			return ret;
  	}
  
@@ -20,7 +20,7 @@ as the vendor's drivers do.
  	if (of_property_read_bool(node, "qca,ignore-power-on-sel"))
  		val |= QCA8K_PWS_POWER_ON_SEL;
  
-@@ -2558,6 +2565,13 @@
+@@ -2570,6 +2577,13 @@ static const struct qca8k_match_data qca8328 = {
  	.ops = &qca8xxx_ops,
  };
  
@@ -34,7 +34,7 @@ as the vendor's drivers do.
  static const struct qca8k_match_data qca833x = {
  	.id = QCA8K_ID_QCA8337,
  	.mib_count = QCA8K_QCA833X_MIB_COUNT,
-@@ -2572,7 +2586,7 @@
+@@ -2584,7 +2598,7 @@ static const struct qca8k_match_data sr8334 = {
  static const struct of_device_id qca8k_of_match[] = {
  	{ .compatible = "qca,qca8327", .data = &qca8327 },
  	{ .compatible = "qca,qca8328", .data = &qca8328 },
@@ -42,7 +42,7 @@ as the vendor's drivers do.
 +	{ .compatible = "qca,qca8334", .data = &qca8334 },
  	{ .compatible = "qca,qca8337", .data = &qca833x },
  	{ .compatible = "yealink,sr8334", .data = &sr8334 },
- 	{ /* sentinel */ },
+ 	{ /* sentinel */ }
 --- a/drivers/net/dsa/qca/qca8k.h
 +++ b/drivers/net/dsa/qca/qca8k.h
 @@ -66,6 +66,8 @@

@@ -5,7 +5,7 @@
 # named for the model, e.g., eff-d60.
 #
 # Every platform:
-#   kernel-source          v7.3.10 with the ports applied, unbuilt (for editing)
+#   kernel-source          v7.4 with the ports applied, unbuilt (for editing)
 #   web                    frontend bundle
 #   apps                   built-in phone apps (.wasm)
 #   opendeskphone-image    host tool: EFF, OTA, kernel image, rootfs

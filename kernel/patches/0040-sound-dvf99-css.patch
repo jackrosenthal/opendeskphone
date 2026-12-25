@@ -35,7 +35,7 @@ analog paths.
  	imply SND_SOC_ES8316
  	imply SND_SOC_ES8323
  	imply SND_SOC_ES8326
-@@ -1263,6 +1264,13 @@ config SND_SOC_DMIC
+@@ -1266,6 +1267,13 @@ config SND_SOC_DMIC
  	  Enable support for the Generic Digital Microphone CODEC.
  	  Select this if your sound card has DMICs.
  
@@ -59,7 +59,7 @@ analog paths.
  snd-soc-es7134-y := es7134.o
  snd-soc-es7241-y := es7241.o
  snd-soc-es83xx-dsm-common-y := es83xx-dsm-common.o
-@@ -573,6 +574,7 @@ obj-$(CONFIG_SND_SOC_DA7219)	+= snd-soc-da7219.o
+@@ -577,6 +578,7 @@ obj-$(CONFIG_SND_SOC_DA7219)	+= snd-soc-da7219.o
  obj-$(CONFIG_SND_SOC_DA732X)	+= snd-soc-da732x.o
  obj-$(CONFIG_SND_SOC_DA9055)	+= snd-soc-da9055.o
  obj-$(CONFIG_SND_SOC_DMIC)	+= snd-soc-dmic.o

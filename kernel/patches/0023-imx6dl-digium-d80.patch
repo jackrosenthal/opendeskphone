@@ -5,7 +5,7 @@ compatible in the i.MX board bindings.
 
 --- a/Documentation/devicetree/bindings/arm/fsl.yaml
 +++ b/Documentation/devicetree/bindings/arm/fsl.yaml
-@@ -458,6 +458,7 @@
+@@ -459,6 +459,7 @@ properties:
                - boundary,imx6dl-nit6xlite     # Boundary Devices Nitrogen6 Lite
                - boundary,imx6dl-nitrogen6x    # Boundary Devices Nitrogen6x
                - bticino,imx6dl-mamoj      # BTicino i.MX6DL Mamoj
@@ -15,7 +15,7 @@ compatible in the i.MX board bindings.
                - emtrion,emcon-mx6-avari   # emCON-MX6S or emCON-MX6DL SoM on Avari Base
 --- a/arch/arm/boot/dts/nxp/imx/Makefile
 +++ b/arch/arm/boot/dts/nxp/imx/Makefile
-@@ -104,6 +104,7 @@ dtb-$(CONFIG_SOC_IMX6Q) += \
+@@ -105,6 +105,7 @@ dtb-$(CONFIG_SOC_IMX6Q) += \
  	imx6dl-dfi-fs700-m60.dtb \
  	imx6dl-dhcom-pdk2.dtb \
  	imx6dl-dhcom-picoitx.dtb \

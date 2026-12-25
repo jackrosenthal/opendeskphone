@@ -29,7 +29,7 @@ index 6da674666d45610390e4819b8f26005df79a0326..caef5ccea03961fc8a9bb665ac3d9b70
    reg:
      maxItems: 1
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index ba2002969373433b1f48118872c46cf7bcfff276..82ce671717637b3a1ad21e17ebc9d47f8db0f9b5 100644
+index 5471a06f93f1012f08e26f7f105ad846ab3629ac..ce0934409f72c5b79a2b7c57a2e67d89b965015f 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
 @@ -443,6 +443,8 @@ patternProperties:
@@ -42,10 +42,10 @@ index ba2002969373433b1f48118872c46cf7bcfff276..82ce671717637b3a1ad21e17ebc9d47f
      description: Dimonoff inc.
    "^diodes,.*":
 diff --git a/Documentation/userspace-api/ioctl/ioctl-number.rst b/Documentation/userspace-api/ioctl/ioctl-number.rst
-index 2fc53093752d1349dbc443839f8194dd747322c5..fbb4952394f1cb010ef1375f2ce4fe17ca40f469 100644
+index dbe4620409999683aee2030d4ef136d490196302..b5662b97bbcd7424296dd1bce1eb1121d155404d 100644
 --- a/Documentation/userspace-api/ioctl/ioctl-number.rst
 +++ b/Documentation/userspace-api/ioctl/ioctl-number.rst
-@@ -384,6 +384,7 @@ Code  Seq#    Include File                                             Comments
+@@ -385,6 +385,7 @@ Code  Seq#    Include File                                             Comments
  0xB8  01-02  uapi/misc/mrvl_cn10k_dpi.h                                Marvell CN10K DPI driver
  0xB8  all    uapi/linux/mshv.h                                         Microsoft Hyper-V /dev/mshv driver
                                                                         <mailto:linux-hyperv@vger.kernel.org>

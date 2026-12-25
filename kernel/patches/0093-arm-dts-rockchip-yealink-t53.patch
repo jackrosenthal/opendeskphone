@@ -2,7 +2,7 @@ ARM: dts: rockchip: add the Yealink SIP-T53, T53C, and T53W
 
 --- a/Documentation/devicetree/bindings/arm/rockchip.yaml
 +++ b/Documentation/devicetree/bindings/arm/rockchip.yaml
-@@ -1409,9 +1409,12 @@
+@@ -1433,9 +1433,12 @@ properties:
            - const: xunlong,orangepi-cm5
            - const: rockchip,rk3588s
  
@@ -18,7 +18,7 @@ ARM: dts: rockchip: add the Yealink SIP-T53, T53C, and T53W
                - yealink,t57
 --- a/arch/arm/boot/dts/rockchip/Makefile
 +++ b/arch/arm/boot/dts/rockchip/Makefile
-@@ -46,6 +46,9 @@
+@@ -46,6 +46,9 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += \
  	rk3288-veyron-speedy.dtb \
  	rk3288-veyron-tiger.dtb \
  	rk3288-vyasa.dtb \
