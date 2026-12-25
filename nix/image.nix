@@ -57,7 +57,7 @@
   wireless-regdb,
   opusTones, # the ringtones and alarm tones in Opus, for the T5x
   apps ? null,
-  version, # e.g., "3.4.4"
+  version, # e.g., "3.5.0"
 }:
 let
   # Stock-style version string: 3_2_0.

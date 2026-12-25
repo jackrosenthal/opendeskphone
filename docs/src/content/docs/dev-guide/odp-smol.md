@@ -19,14 +19,14 @@ boot0, in `boot/ht5xx-boot0`, replaces stock stage 1 and U-Boot in the 64 KiB bo
 On the console, J2 at 115200 8N1, boot0 prints a banner and the image that boot0 starts, e.g., without a bootable slot:
 
 ```text
-odp boot0 3.4.4
+odp boot0 3.5.0
 no bootable slot
 loading ADM5120 Linux Kernel(2.4.31)
 1830912 bytes at 0x80002000 in 1274 ms
 starting 0x80192040 at 1351 ms
 ```
 
-With a bootable slot, boot0 prints the slot, e.g., `slot A, version 3.4.4, seq 1`, in place of the `no bootable slot` and `loading` lines.
+With a bootable slot, boot0 prints the slot, e.g., `slot A, version 3.5.0, seq 1`, in place of the `no bootable slot` and `loading` lines.
 
 ## Build
 

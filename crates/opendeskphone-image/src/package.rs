@@ -13,7 +13,7 @@ pub struct Package {
     /// A model the package installs on, e.g., B10; repeat for each
     #[arg(long = "model", required = true)]
     models: Vec<String>,
-    /// a.b.c or a_b_c, e.g., 3.4.4
+    /// a.b.c or a_b_c, e.g., 3.5.0
     #[arg(long)]
     version: String,
     /// The oldest boot loader the images run on, a.b.c

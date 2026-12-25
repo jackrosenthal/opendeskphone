@@ -318,14 +318,14 @@ dependencies = [
 
 [[package]]
 name = "dpma-bytes"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "bstr",
 ]
 
 [[package]]
 name = "dpma-proto"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "aes",
  "base64",
@@ -923,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "odp-boot-dwmac"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "odp-boot0",
  "smoltcp",
@@ -931,7 +931,7 @@ dependencies = [
 
 [[package]]
 name = "odp-boot-recovery"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "embedded-graphics",
  "odp-boot-tftp",
@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "odp-boot-slot-install"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
  "femtopb",
@@ -959,7 +959,7 @@ dependencies = [
 
 [[package]]
 name = "odp-boot-slots"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
  "odp-boot0",
@@ -968,21 +968,21 @@ dependencies = [
 
 [[package]]
 name = "odp-boot-tftp"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "ttftp",
 ]
 
 [[package]]
 name = "odp-boot-ubi"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
 ]
 
 [[package]]
 name = "odp-boot-ubifs"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
  "lzokay",
@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "odp-boot0"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
  "embedded-alloc",
@@ -1002,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "odp-edge-b-boot"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
  "odp-boot-slots",
@@ -1045,7 +1045,7 @@ dependencies = [
 
 [[package]]
 name = "odp-edge-b-stock"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
  "log",
@@ -1100,7 +1100,7 @@ dependencies = [
 
 [[package]]
 name = "odp-smol-image"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
  "embedded-storage",
@@ -1109,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "odp-t5x-boot"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "aes",
  "crc",
@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "odp-vvx-boot"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "object",
  "odp-boot-slots",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "odp-vvx-stock"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
  "lzma-rust2",
@@ -1207,11 +1207,11 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "opendeskphone-ctrl"
-version = "3.4.4"
+version = "3.5.0"
 
 [[package]]
 name = "opendeskphone-ht5xx-image"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "crc",
  "dpma-proto",
@@ -1220,7 +1220,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-yealink-image"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
  "aes",
  "crc",

@@ -46,13 +46,13 @@
 //! the Poly Edge B series:
 //!
 //! ```text
-//! opendeskphone-image edge-b kernel-image --model B10 --version 3.4.4 \
+//! opendeskphone-image edge-b kernel-image --model B10 --version 3.5.0 \
 //!     --zimage zImage --dtb dvf9918-poly-edge-b10.dtb --out kernel.uimage
-//! opendeskphone-image package --model B10 --version 3.4.4 \
+//! opendeskphone-image package --model B10 --version 3.5.0 \
 //!     --image kernel.uimage partition:kernel:slotted kernel.uimage \
 //!     --image rootfs.squashfs volume:rootfs:slotted rootfs.squashfs \
 //!     --image recovery.uimage partition:recovery recovery.uimage \
-//!     --out 3_4_4_B10_firmware.zip
+//!     --out 3_5_0_B10_firmware.zip
 //! ```
 //!
 //! The Polycom VVX series' package is the same, with `vvx kernel-image`
