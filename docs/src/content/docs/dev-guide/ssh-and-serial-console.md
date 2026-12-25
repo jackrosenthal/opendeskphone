@@ -16,7 +16,7 @@ The keys are in `/nvdata/opendeskphone/authorized_keys`.  When that file does no
 
 ### PBX configuration
 
-With [Open DPMA](../open-dpma/index.md), set [`opendeskphone_ssh_enabled`](../open-dpma/opendeskphone-options.md#opendeskphone_ssh_enabled) and `opendeskphone_ssh_authorized_key` in the phone section.
+With [Open DPMA](../open-dpma/index.md), set [`access.ssh_enabled`](../open-dpma/opendeskphone-options.md#ssh_enabled) and `access.ssh_keys` in the phone's `config`.
 
 ### Console
 
@@ -40,10 +40,12 @@ The phone's serial port is the EHS port, the connector for an electronic hook sw
 
 ### Console mode
 
-On the **System** page of the web interface, set **EHS Port** to **Serial Console (115200 8N1)**; the change takes effect immediately.  From the PBX, set [`opendeskphone_serial_console`](../open-dpma/opendeskphone-options.md#opendeskphone_serial_console) in the phone section:
+On the **System** page of the web interface, set **EHS Port** to **Serial Console (115200 8N1)**; the change takes effect immediately.  From the PBX, set [`access.serial_console`](../open-dpma/opendeskphone-options.md#serial_console) in the phone's `config`:
 
-```ini
-opendeskphone_serial_console=yes
+```txt
+config {
+  access { serial_console: true }
+}
 ```
 
 In console mode, the port carries:

@@ -76,7 +76,7 @@ If your network doesn't broadcast its name, choose **Add hidden network**, and e
 
 When the phone starts up without an Ethernet link and can't join a saved Wi-Fi network, the phone opens the Wi-Fi screen by itself.
 
-You can also add networks on the **Network** page of the web interface, or from DPMA with [`opendeskphone_wifi_network`](open-dpma/opendeskphone-options.md#opendeskphone_wifi_network).
+You can also add networks on the **Network** page of the web interface, or from DPMA with [`wifi.networks`](open-dpma/opendeskphone-options.md#wifi_networks).
 
 The phone joins open networks and WPA2-Personal networks.  The phone can't join a WPA3-only network or a WPA2-Enterprise network: Open Desk Phone doesn't implement WPA3's handshake (SAE), or the per-user sign-in of WPA2-Enterprise (802.1X).
 

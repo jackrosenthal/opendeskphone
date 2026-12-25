@@ -43,4 +43,4 @@ The kernel keeps two records in memory that survives a reset:
 
 ## Metrics
 
-`GET /metrics` returns metrics in the Prometheus text format, without a login.  The endpoint is on by default; turn the endpoint off with the **Prometheus metrics** switch in the **Logging** card of the **System** page, or with [`opendeskphone_metrics_enabled=no`](../open-dpma/opendeskphone-options.md#opendeskphone_metrics_enabled) on the PBX.
+`GET /metrics` returns metrics in the Prometheus text format, without a login.  The endpoint is on by default; turn the endpoint off with the **Prometheus metrics** switch in the **Logging** card of the **System** page, or with [`access.metrics_enabled: false`](../open-dpma/opendeskphone-options.md#metrics_enabled) on the PBX.

@@ -17,7 +17,7 @@ To install Open Desk Phone on a phone running stock firmware, follow [Installati
 A phone provisioned by a DPMA server installs the firmware that the PBX offers, as stock firmware does, so the PBX's image replaces a test image at the next provisioning.  To make the phone ignore the PBX's firmware entries, either:
 
 - on the **System** page of the web interface, turn on **Ignore DPMA firmware updates** in the **Firmware** card, or
-- with [Open DPMA](../open-dpma/index.md), set [`opendeskphone_ignore_provisioned_firmware=yes`](../open-dpma/opendeskphone-options.md#opendeskphone_ignore_provisioned_firmware) in the phone section.
+- with [Open DPMA](../open-dpma/index.md), set [`provisioning.ignore_firmware: true`](../open-dpma/opendeskphone-options.md#ignore_firmware) in the phone's `config`.
 
 ## Installation from Open Desk Phone
 

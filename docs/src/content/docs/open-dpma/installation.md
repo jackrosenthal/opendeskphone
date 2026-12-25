@@ -42,7 +42,7 @@ Each [release](https://github.com/jackrosenthal/opendeskphone/releases) has a mo
     ```
 
 2. On a server that ran the original module, [disable the original module's three files](#migration-from-the-original-module).
-3. Make sure that `res_digium_phone.conf` exists.  On a new server, start with the [minimal example](configuration.md#minimal-example).
+3. On a new server, create `open_dpma.txtpb` in the Asterisk configuration directory, starting with the [minimal example](configuration.md#minimal-example).
 4. Restart Asterisk.
 
 ## Migration from the original module
@@ -55,7 +55,7 @@ noload => res_pjsip_endpoint_identifier_dpma.so
 noload => res_pjsip_dialog_info_digium_body_supplement.so
 ```
 
-The configuration file works unchanged.  Two other changes may be needed:
+The original module's configuration file works unchanged.  Two other changes may be needed:
 
 - Lines that use `chan_sip` must move to PJSIP.
 - Scripts that reload the module must use the name `res_open_dpma.so`.
@@ -76,13 +76,13 @@ In the Asterisk CLI:
     Open DPMA version 3.4.4
     ```
 
-2. Check the `[general]` settings, especially the two authentication lines:
+2. Check the `general` settings, especially the two authentication lines:
 
     ```text
     *CLI> digium_phones show settings
     ```
 
-3. Check that every phone section in the configuration file is listed:
+3. Check that every phone in the configuration file is listed:
 
     ```text
     *CLI> digium_phones show phones

@@ -42,7 +42,7 @@ The images use the stock firmware's image format, so stock firmware installs Ope
 
 ### Web interface
 
-1. Log in to the phone's web interface.  On a phone provisioned by a DPMA server, the web interface requires `web_ui_enabled=yes` in the phone section of `res_digium_phone.conf`.
+1. Log in to the phone's web interface.  On a phone provisioned by a DPMA server, the server's configuration must turn the web interface on, with [Open DPMA](open-dpma/configuration.md#settings) by `access { web_ui_enabled: true }` in the phone's `config`.
 2. Go to `http://<phone address>/firmware/`.
 3. Choose the `.eff` file under **Firmware File**, then click **Update to this Firmware Version**.
 
@@ -146,25 +146,25 @@ To return to stock firmware, upload Grandstream's firmware file for the model on
 
 ### Open DPMA provisioning
 
-An ATA running Open Desk Phone gets the configuration from [Open DPMA](open-dpma/index.md); the original `res_digium_phone` does not serve ATAs.  Add a phone section with the ATA's MAC address:
+An ATA running Open Desk Phone gets the configuration from [Open DPMA](open-dpma/index.md); the original `res_digium_phone` does not serve ATAs.  Add a phone object with the ATA's MAC address:
 
-```ini title="res_digium_phone.conf"
-[lobby-ata]
-type=phone
-mac=000b82000001
-line=2001
-line=2002
-firmware=fw-ht502
+```txt title="open_dpma.txtpb"
+phone {
+  name: "lobby-ata"
+  mac: "000b82000001"
+  line: "2001"
+  line: "2002"
+  firmware: "fw-ht502"
+}
 
-[fw-ht502]
-type=firmware
-model=HT502
-version=3.4.4
-file=ht502fw.bin
+firmware {
+  name: "fw-ht502"
+  firmware { model: "HT502" version: "3.4.4" url: "ht502fw.bin" }
+}
 ```
 
-- The section's lines go to the ATA's telephone ports in order: the first `line` to port 1, the second to port 2.
-- With `config_auth=disabled` or `mac`, the ATA takes the section whose `mac` matches.  Otherwise, choose a user and enter the user's PIN in the ATA's web interface.
+- The object's lines go to the ATA's telephone ports in order: the first `line` to port 1, the second to port 2.
+- With `CONFIG_AUTH_DISABLED` or `CONFIG_AUTH_MAC`, the ATA takes the object whose `mac` matches.  Otherwise, choose a user and enter the user's PIN in the ATA's web interface.
 - The firmware entry installs later releases; see [Firmware](open-dpma/administration.md#firmware).
 
 ## Open DPMA

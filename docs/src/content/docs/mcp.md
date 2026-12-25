@@ -11,7 +11,7 @@ The MCP server is off by default.  When on, the server answers at `http://<phone
 
 In the web interface, go to the **System** page, and use the **MCP Server** card to turn the server on and set a password.
 
-Or, from DPMA, set [`opendeskphone_mcp_enabled`](open-dpma/opendeskphone-options.md#opendeskphone_mcp_enabled) and [`opendeskphone_mcp_password`](open-dpma/opendeskphone-options.md#opendeskphone_mcp_password).
+Or, from DPMA, set [`access.mcp_enabled`](open-dpma/opendeskphone-options.md#mcp_enabled) and [`access.mcp_password`](open-dpma/opendeskphone-options.md#mcp_password).
 
 Without a password, anyone who can reach the phone over the network can change the phone's settings through the MCP server.  Set a password unless the phone's network is trusted.
 

@@ -2,7 +2,9 @@
 title: "Open DPMA"
 ---
 
-Open DPMA (`res_open_dpma.so`) is an open-source Asterisk module that replaces the original `res_digium_phone` and the two PJSIP helper modules that ship with the original module.  Open DPMA reads `res_digium_phone.conf`, registers the original module's CLI commands and AMI actions, and restores the sessions that the original module saved in the Asterisk database, so phones stay connected across the switch.  Open DPMA works with every D-series phone, with either firmware.
+Open DPMA (`res_open_dpma.so`) is an open-source Asterisk module that replaces the original `res_digium_phone` and the two PJSIP helper modules that ship with the original module.  Open DPMA registers the original module's CLI commands and AMI actions, and restores the sessions that the original module saved in the Asterisk database, so phones stay connected across the switch.  Open DPMA works with every D-series phone, with either firmware.
+
+While Open DPMA is compatible with the old `res_digium_phone.conf`, for drop-in replacement over an existing DPMA installation, [`open_dpma.txtpb`](configuration.md) is the recommended configuration format.
 
 ## Differences from the original module
 
@@ -15,7 +17,7 @@ Open DPMA (`res_open_dpma.so`) is an open-source Asterisk module that replaces t
 
 | Case | Open DPMA | Original module |
 | --- | --- | --- |
-| A misspelled `config_auth` or `userlist_auth` value | Logs an error and refuses every configuration token request or user list request until the value is corrected.  See [`config_auth`](configuration.md#config_auth). | Ignores the value silently, so the default, `disabled`, applies. |
+| A misspelled `config_auth` or `userlist_auth` value | Logs an error and refuses every configuration token request or user list request until the value is corrected. | Ignores the value silently, so the default, `disabled`, applies. |
 | `enable_check_sync` removed from the file | Turns the option off. | Keeps the option on until the file says `enable_check_sync=no`. |
 | `network_vlan_qos` in a network section | Sets the RTP priority. | Has no effect. |
 | A network section without `registration_port` | Sends the transport's default port: 5061 for TLS, 5060 otherwise. | Sends an empty port. |
@@ -34,5 +36,7 @@ Open DPMA (`res_open_dpma.so`) is an open-source Asterisk module that replaces t
 
 ### Additions
 
-- The [Open Desk Phone options](opendeskphone-options.md) and [app data](administration.md#app-data), for phones running Open Desk Phone.
-- The `[general]` options [`appserver_certificate` and `phone_ca_file`](configuration.md#general).
+- The [`open_dpma.txtpb`](configuration.md) configuration format, with [settings for Open Desk Phone](opendeskphone-options.md).
+- [Satellite phones](administration.md#satellite-phones), which reach the server from other networks.
+- [App data](administration.md#app-data), for phones running Open Desk Phone.
+- The [`general`](configuration.md#general) fields `appserver_certificate` and `phone_ca_file`.

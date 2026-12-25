@@ -51,19 +51,19 @@ Download the installer for your computer from [Releases](https://github.com/jack
 
 ### Digium D series
 
-Put the `.eff` file for each phone model from [Releases](https://github.com/jackrosenthal/opendeskphone/releases) where phones download firmware (`file_url_prefix`), and add a firmware entry for each model to `res_digium_phone.conf`:
+Put the `.eff` file for each phone model from [Releases](https://github.com/jackrosenthal/opendeskphone/releases) where phones download firmware (`file_url_prefix`), and add a firmware entry for each model to the DPMA server's configuration.  With [Open DPMA](#open-dpma), in `open_dpma.txtpb`:
 
-```ini
-[fw-d65]
-type=firmware
-model=D65
-version=3_0_0
-file=3_0_0_D65_firmware.eff
+```txt
+firmware {
+  name: "fw-d65"
+  firmware { model: "D65" version: "3_0_0" url: "3_0_0_D65_firmware.eff" }
+}
 
-[phone101]
-type=phone
-; ...the phone's existing options...
-firmware=fw-d65
+phone {
+  name: "phone101"
+  # ...the phone's existing fields...
+  firmware: "fw-d65"
+}
 ```
 
 ```sh
@@ -97,28 +97,30 @@ To go back to stock firmware, upload Yealink's `.rom` file for the model on the 
 
 Download `<model>fw.bin` for the ATA's model, e.g., `ht502fw.bin`, from [Releases](https://github.com/jackrosenthal/opendeskphone/releases), and put the file on a web server.  In the stock web interface, at `192.168.2.1` on the LAN port, open **Advanced Settings**, set **Upgrade Via** to HTTP and **Firmware Server Path** to the file's server and directory, then select **Update** and **Reboot**.
 
-To provision ATAs, use [Open DPMA](#open-dpma); the original DPMA module does not serve ATAs.  Add a phone section with the ATA's MAC address:
+To provision ATAs, use [Open DPMA](#open-dpma); the original DPMA module does not serve ATAs.  Add a phone object with the ATA's MAC address to `open_dpma.txtpb`:
 
-```ini
-[fw-ht502]
-type=firmware
-model=HT502
-version=3.4.4
-file=ht502fw.bin
+```txt
+firmware {
+  name: "fw-ht502"
+  firmware { model: "HT502" version: "3.4.4" url: "ht502fw.bin" }
+}
 
-[lobby-ata]
-type=phone
-mac=000b82000001
-line=2001
-line=2002
-firmware=fw-ht502
+phone {
+  name: "lobby-ata"
+  mac: "000b82000001"
+  line: "2001"
+  line: "2002"
+  firmware: "fw-ht502"
+}
 ```
 
 To go back to stock firmware, upload Grandstream's firmware file for the model on the **System** page of the ATA's web interface.  See [ATA installation](https://opendeskphone.org/#ata-installation) for the details.
 
 ## Open DPMA
 
-Open DPMA is a drop-in replacement, written in Rust, for Digium's closed-source DPMA module, with fixes for several bugs and security issues.  Open DPMA supports Asterisk 22, 23, and 24, reads the same `res_digium_phone.conf`, and registers the same CLI commands and AMI actions.  Phones on stock firmware and phones on Open Desk Phone both work with Open DPMA.
+Open DPMA is a drop-in replacement, written in Rust, for Digium's closed-source DPMA module, with fixes for several bugs and security issues.  Open DPMA supports Asterisk 22, 23, and 24, and registers the same CLI commands and AMI actions.  Phones on stock firmware and phones on Open Desk Phone both work with Open DPMA.
+
+While Open DPMA is compatible with the old `res_digium_phone.conf`, for drop-in replacement over an existing DPMA installation, [`open_dpma.txtpb`](https://opendeskphone.org/open-dpma/configuration/) is the recommended configuration format.
 
 To switch from Digium's module, download Open DPMA for your Asterisk version and architecture:
 
