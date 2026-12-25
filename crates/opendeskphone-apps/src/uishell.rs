@@ -438,7 +438,8 @@ mod tests {
         // without it, so neither are the six twins that are not status
         // icons too (an app names the app icon, e.g., `app-calendar`), nor
         // the Timer's icon, which the phone finds by the app's name, nor
-        // the X of the phone's title bars.
+        // the X of the phone's title bars, nor the globe of a satellite
+        // phone's status bar.
         let twins = [
             "boxpusher",
             "calendar",
@@ -449,7 +450,9 @@ mod tests {
         ];
         let mut phone: Vec<&str> = opendeskphone_ui::icons::names()
             .into_iter()
-            .filter(|n| !["splash", "app-timer", "close"].contains(n) && !twins.contains(n))
+            .filter(|n| {
+                !["splash", "app-timer", "close", "globe"].contains(n) && !twins.contains(n)
+            })
             .collect();
         ours.sort();
         phone.sort();
