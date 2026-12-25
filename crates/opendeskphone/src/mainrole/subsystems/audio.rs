@@ -326,11 +326,11 @@ fn ring_gain_q12(level: u8) -> i32 {
 /// The T5x's gain for each volume step, before what a sound gets on top.
 const T5X_DB: [i16; VOLUME_MAX as usize + 1] = [-30, -26, -22, -18, -14, -10, -8, -6, -4, -2, 0];
 
-/// What the T5x's handset and wired headset, and the ringer, get on top of
-/// [`T5X_DB`], because they are too quiet without.  The engine limits what
-/// exceeds full scale.
+/// What each output of the T5x gets on top of [`T5X_DB`], to be as loud as
+/// the others.  The engine limits what exceeds full scale.
 const T5X_EAR_DB: i16 = 9;
-const T5X_RINGER_DB: i16 = 12;
+const T5X_SPEAKER_DB: i16 = -14;
+const T5X_RINGER_DB: i16 = -2;
 
 /// [`T5X_DB`] in Q12 for the ringer, which is off at 0.  [`T5X_RINGER_DB`]
 /// comes with the speaker's receive gain.
@@ -1309,6 +1309,7 @@ impl Inner {
                 let extra = match path {
                     MPath::Handset => T5X_EAR_DB,
                     MPath::Headset if !BLUETOOTH_VOICE.load(Relaxed) => T5X_EAR_DB,
+                    MPath::Speaker => T5X_SPEAKER_DB,
                     _ => 0,
                 };
                 (T5X_DB[level.min(VOLUME_MAX) as usize] + extra) * 256
@@ -2608,7 +2609,7 @@ mod tests {
     }
 
     #[test]
-    fn a_t5x_rings_at_the_ringers_volume_alone() {
+    fn t5x_ringer_gain() {
         let store = Store::new(opendeskphone_state::Model::T54W);
         let svc = AudioService::new(store, opendeskphone_vpm::Family::Old);
         let mut inner = svc.inner.lock().unwrap();
@@ -2617,7 +2618,7 @@ mod tests {
         assert_eq!(inner.rx_gain(MPath::Speaker, 1), T5X_RINGER_DB * 256);
         // A call waits while another is connected.
         inner.connected.push(CallId(1));
-        assert_eq!(inner.rx_gain(MPath::Speaker, 1), -26 * 256);
+        assert_eq!(inner.rx_gain(MPath::Speaker, 1), -40 * 256);
     }
 
     #[test]

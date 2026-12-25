@@ -3,6 +3,10 @@ ASoC: rk3308_codec: complete version B, and support 32-bit ARM
 Add the microphone boost controls, reset the digital core before each stream,
 and restart the input stages once a capture stream runs.
 
+Turn on the playback path in the order of the vendor's driver, with a pause
+after each step.  Otherwise the headphone output is often quiet or silent.
+Keep that output muted until the path is on, and fade in.
+
 Add NB_NF to the selectable formats.  Without that entry, the core replaces a
 card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
 
@@ -18,15 +22,17 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  	help
 --- a/sound/soc/codecs/rk3308_codec.c
 +++ b/sound/soc/codecs/rk3308_codec.c
-@@ -46,6 +46,7 @@ struct rk3308_codec_priv {
+@@ -46,6 +46,9 @@ struct rk3308_codec_priv {
  	struct clk *mclk_tx;
  	struct snd_soc_component *component;
  	unsigned char codec_ver;
 +	struct delayed_work alc_work;
++	unsigned int hpout_gain[2];
++	bool hpout_on[2];
  };
  
  static struct clk_bulk_data rk3308_codec_clocks[] = {
-@@ -58,6 +59,13 @@ static const DECLARE_TLV_DB_SCALE(rk3308_codec_adc_alc_gain_tlv,   -1800, 150, 0
+@@ -58,6 +61,13 @@ static const DECLARE_TLV_DB_SCALE(rk3308_codec_adc_alc_gain_tlv,   -1800, 150, 0
  static const DECLARE_TLV_DB_SCALE(rk3308_codec_dac_hpout_gain_tlv, -3900, 150, 0);
  static const DECLARE_TLV_DB_SCALE(rk3308_codec_dac_hpmix_gain_tlv,  -600, 600, 0);
  
@@ -40,7 +46,7 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  static const DECLARE_TLV_DB_RANGE(rk3308_codec_dac_lineout_gain_tlv,
  	0, 0, TLV_DB_SCALE_ITEM(-600, 0, 0),
  	1, 1, TLV_DB_SCALE_ITEM(-300, 0, 0),
-@@ -129,6 +137,31 @@ static const struct snd_kcontrol_new rk3308_codec_controls[] = {
+@@ -129,6 +139,31 @@ static const struct snd_kcontrol_new rk3308_codec_controls[] = {
  			     RK3308_ADC_CH2_ALC_GAIN_MAX,
  			     0, rk3308_codec_adc_alc_gain_tlv),
  
@@ -72,10 +78,81 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  	SOC_SINGLE("MIC1 Capture Switch", RK3308_ADC_ANA_CON00(0), 3, 1, 0),
  	SOC_SINGLE("MIC2 Capture Switch", RK3308_ADC_ANA_CON00(0), 7, 1, 0),
  	SOC_SINGLE("MIC3 Capture Switch", RK3308_ADC_ANA_CON00(1), 3, 1, 0),
-@@ -276,6 +309,26 @@ static int rk3308_codec_lineout_event(struct snd_soc_dapm_widget *w,
+@@ -276,6 +311,97 @@ static int rk3308_codec_lineout_event(struct snd_soc_dapm_widget *w,
  	return 0;
  }
  
++static int rk3308_codec_dac_step_event(struct snd_soc_dapm_widget *w,
++				       struct snd_kcontrol *kcontrol,
++				       int event)
++{
++	usleep_range(50, 100);
++
++	return 0;
++}
++
++/*
++ * The headphone output is often quiet or silent unless each step has its own
++ * write, a pause after the write, and this place in the order.  DAPM merges
++ * writes to one register that have the same subsequence.
++ */
++#define RK3308_DAC_STEP(wname, wsubseq, wreg, wshift) \
++(struct snd_soc_dapm_widget) { \
++	.id = snd_soc_dapm_out_drv, .name = wname, \
++	SND_SOC_DAPM_INIT_REG_VAL(wreg, wshift, 0), \
++	.event = rk3308_codec_dac_step_event, \
++	.event_flags = SND_SOC_DAPM_POST_PMU, .subseq = wsubseq}
++
++/* Mute the headphone output while its path turns on, and then fade in. */
++static int rk3308_codec_hpout_fade_event(struct snd_soc_dapm_widget *w,
++					 struct snd_kcontrol *kcontrol,
++					 int event)
++{
++	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
++	struct rk3308_codec_priv *rk3308 = snd_soc_component_get_drvdata(component);
++	unsigned int ch = w->shift >= RK3308_DAC_R_HPOUT_MUTE_SFT;
++	unsigned int gain_reg = ch ? RK3308_DAC_ANA_CON06 : RK3308_DAC_ANA_CON05;
++	unsigned int mute = BIT(ch ? RK3308_DAC_R_HPOUT_MUTE_SFT :
++				     RK3308_DAC_L_HPOUT_MUTE_SFT);
++	unsigned int val;
++
++	if (event == SND_SOC_DAPM_PRE_PMU) {
++		rk3308->hpout_on[ch] = regmap_test_bits(rk3308->regmap,
++							RK3308_DAC_ANA_CON03,
++							mute) > 0;
++		regmap_read(rk3308->regmap, gain_reg, &val);
++		rk3308->hpout_gain[ch] = val & RK3308_DAC_x_HPOUT_GAIN_MSK;
++		regmap_clear_bits(rk3308->regmap, RK3308_DAC_ANA_CON03, mute);
++		regmap_update_bits(rk3308->regmap, gain_reg,
++				   RK3308_DAC_x_HPOUT_GAIN_MSK, 0);
++		return 0;
++	}
++
++	if (rk3308->hpout_on[ch])
++		regmap_set_bits(rk3308->regmap, RK3308_DAC_ANA_CON03, mute);
++	for (val = 1; val <= rk3308->hpout_gain[ch]; val++)
++		regmap_update_bits(rk3308->regmap, gain_reg,
++				   RK3308_DAC_x_HPOUT_GAIN_MSK, val);
++
++	return 0;
++}
++
++#define RK3308_HPOUT_FADE(wname, wshift) \
++(struct snd_soc_dapm_widget) { \
++	.id = snd_soc_dapm_out_drv, .name = wname, \
++	SND_SOC_DAPM_INIT_REG_VAL(SND_SOC_NOPM, wshift, 0), \
++	.event = rk3308_codec_hpout_fade_event, \
++	.event_flags = SND_SOC_DAPM_POST_PMU, .subseq = 7}
++
++/* Version B's line output switches its source after LINEOUT_EN. */
++#define RK3308_LINEOUT_STEP(wname, wsubseq, wreg, wshift) \
++(struct snd_soc_dapm_widget) { \
++	.id = snd_soc_dapm_out_drv, .name = wname, \
++	SND_SOC_DAPM_INIT_REG_VAL(wreg, wshift, 0), \
++	.event = rk3308_codec_lineout_event, \
++	.event_flags = SND_SOC_DAPM_POST_PMU | SND_SOC_DAPM_POST_PMD, \
++	.subseq = wsubseq}
++
 +/*
 + * Reset the digital core while the clock is gated.  Otherwise only the first
 + * stream after a codec reset works, and later playback is noise.
@@ -99,7 +176,7 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
  	SND_SOC_DAPM_INPUT("MIC1"),
  	SND_SOC_DAPM_INPUT("MIC2"),
-@@ -325,7 +378,8 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
+@@ -325,7 +451,8 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
  	SND_SOC_DAPM_SUPPLY("ADC7_BUF_REF_EN", RK3308_ADC_ANA_CON00(3), 0, 0, NULL, 0),
  	SND_SOC_DAPM_SUPPLY("ADC8_BUF_REF_EN", RK3308_ADC_ANA_CON00(3), 4, 0, NULL, 0),
  
@@ -109,9 +186,27 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  
  	SND_SOC_DAPM_SUPPLY("ADC1_CLK_EN", RK3308_ADC_ANA_CON05(0), 0, 0, NULL, 0),
  	SND_SOC_DAPM_SUPPLY("ADC2_CLK_EN", RK3308_ADC_ANA_CON05(0), 4, 0, NULL, 0),
-@@ -388,7 +442,8 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
- 	SND_SOC_DAPM_MIXER("DAC HPMIX Left",     RK3308_DAC_ANA_CON13, 2, 0, NULL, 0),
- 	SND_SOC_DAPM_MIXER("DAC HPMIX Right",    RK3308_DAC_ANA_CON13, 6, 0, NULL, 0),
+@@ -378,25 +505,26 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
+ 	SND_SOC_DAPM_SUPPLY("MICBIAS1", RK3308_ADC_ANA_CON07(1), 3, 0, NULL, 0),
+ 	SND_SOC_DAPM_SUPPLY("MICBIAS2", RK3308_ADC_ANA_CON07(2), 3, 0, NULL, 0),
+ 
+-	SND_SOC_DAPM_OUT_DRV("DAC_L_HPMIX_EN",   RK3308_DAC_ANA_CON13, 0, 0, NULL, 0),
+-	SND_SOC_DAPM_OUT_DRV("DAC_R_HPMIX_EN",   RK3308_DAC_ANA_CON13, 4, 0, NULL, 0),
+-	SND_SOC_DAPM_OUT_DRV("DAC_L_HPMIX_WORK", RK3308_DAC_ANA_CON13, 1, 0, NULL, 0),
+-	SND_SOC_DAPM_OUT_DRV("DAC_R_HPMIX_WORK", RK3308_DAC_ANA_CON13, 5, 0, NULL, 0),
++	RK3308_DAC_STEP("DAC_L_HPMIX_EN", 0, RK3308_DAC_ANA_CON13, 0),
++	RK3308_DAC_STEP("DAC_R_HPMIX_EN", 0, RK3308_DAC_ANA_CON13, 4),
++	RK3308_DAC_STEP("DAC_L_HPMIX_WORK", 1, RK3308_DAC_ANA_CON13, 1),
++	RK3308_DAC_STEP("DAC_R_HPMIX_WORK", 1, RK3308_DAC_ANA_CON13, 5),
+ 	/* HPMIX is not actually acting as a mixer as the only supported input is I2S */
+-	SND_SOC_DAPM_OUT_DRV("DAC_L_HPMIX_SEL",  RK3308_DAC_ANA_CON12, 2, 0, NULL, 0),
+-	SND_SOC_DAPM_OUT_DRV("DAC_R_HPMIX_SEL",  RK3308_DAC_ANA_CON12, 6, 0, NULL, 0),
+-	SND_SOC_DAPM_MIXER("DAC HPMIX Left",     RK3308_DAC_ANA_CON13, 2, 0, NULL, 0),
+-	SND_SOC_DAPM_MIXER("DAC HPMIX Right",    RK3308_DAC_ANA_CON13, 6, 0, NULL, 0),
++	RK3308_DAC_STEP("DAC_L_HPMIX_SEL", 5, RK3308_DAC_ANA_CON12, 2),
++	RK3308_DAC_STEP("DAC_R_HPMIX_SEL", 5, RK3308_DAC_ANA_CON12, 6),
++	RK3308_DAC_STEP("DAC HPMIX Left", 6, RK3308_DAC_ANA_CON13, 2),
++	RK3308_DAC_STEP("DAC HPMIX Right", 6, RK3308_DAC_ANA_CON13, 6),
  
 -	SND_SOC_DAPM_SUPPLY("DAC_MCLK_GATE", RK3308_GLB_CON, 4, 1, NULL, 0),
 +	SND_SOC_DAPM_SUPPLY("DAC_MCLK_GATE", RK3308_GLB_CON, 4, 1,
@@ -119,7 +214,66 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  
  	SND_SOC_DAPM_SUPPLY("DAC_CURRENT_EN", RK3308_DAC_ANA_CON00, 0, 0, NULL, 0),
  	SND_SOC_DAPM_SUPPLY("DAC_L_REF_EN",   RK3308_DAC_ANA_CON02, 0, 0, NULL, 0),
-@@ -571,6 +626,8 @@ static const struct snd_soc_dapm_route rk3308_codec_dapm_routes[] = {
+ 	SND_SOC_DAPM_SUPPLY("DAC_R_REF_EN",   RK3308_DAC_ANA_CON02, 4, 0, NULL, 0),
+ 	SND_SOC_DAPM_SUPPLY("DAC_L_CLK_EN",   RK3308_DAC_ANA_CON02, 1, 0, NULL, 0),
+ 	SND_SOC_DAPM_SUPPLY("DAC_R_CLK_EN",   RK3308_DAC_ANA_CON02, 5, 0, NULL, 0),
+-	SND_SOC_DAPM_DAC("DAC_L_DAC_WORK", NULL, RK3308_DAC_ANA_CON02, 3, 0),
+-	SND_SOC_DAPM_DAC("DAC_R_DAC_WORK", NULL, RK3308_DAC_ANA_CON02, 7, 0),
++	RK3308_DAC_STEP("DAC_L_DAC_WORK", 4, RK3308_DAC_ANA_CON02, 3),
++	RK3308_DAC_STEP("DAC_R_DAC_WORK", 4, RK3308_DAC_ANA_CON02, 7),
+ 
+ 	SND_SOC_DAPM_SUPPLY("DAC_BUF_REF_L", RK3308_DAC_ANA_CON01, 2, 0, NULL, 0),
+ 	SND_SOC_DAPM_SUPPLY("DAC_BUF_REF_R", RK3308_DAC_ANA_CON01, 6, 0, NULL, 0),
+@@ -410,19 +538,21 @@ static const struct snd_soc_dapm_widget rk3308_codec_dapm_widgets[] = {
+ 			    rk3308_codec_dac_output_vcm_event,
+ 			    SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
+ 			    SND_SOC_DAPM_POST_PMD),
+-	SND_SOC_DAPM_OUT_DRV("L_HPOUT_EN", RK3308_DAC_ANA_CON03, 1, 0, NULL, 0),
+-	SND_SOC_DAPM_OUT_DRV("R_HPOUT_EN", RK3308_DAC_ANA_CON03, 5, 0, NULL, 0),
+-	SND_SOC_DAPM_OUT_DRV("L_HPOUT_WORK", RK3308_DAC_ANA_CON03, 2, 0, NULL, 0),
+-	SND_SOC_DAPM_OUT_DRV("R_HPOUT_WORK", RK3308_DAC_ANA_CON03, 6, 0, NULL, 0),
++	RK3308_DAC_STEP("L_HPOUT_EN", 2, RK3308_DAC_ANA_CON03, 1),
++	RK3308_DAC_STEP("R_HPOUT_EN", 2, RK3308_DAC_ANA_CON03, 5),
++	RK3308_DAC_STEP("L_HPOUT_WORK", 3, RK3308_DAC_ANA_CON03, 2),
++	RK3308_DAC_STEP("R_HPOUT_WORK", 3, RK3308_DAC_ANA_CON03, 6),
++	SND_SOC_DAPM_SUPPLY("L_HPOUT_MUTE", SND_SOC_NOPM, 0, 0,
++			    rk3308_codec_hpout_fade_event, SND_SOC_DAPM_PRE_PMU),
++	SND_SOC_DAPM_SUPPLY("R_HPOUT_MUTE", SND_SOC_NOPM, 4, 0,
++			    rk3308_codec_hpout_fade_event, SND_SOC_DAPM_PRE_PMU),
++	RK3308_HPOUT_FADE("L_HPOUT_FADE", 0),
++	RK3308_HPOUT_FADE("R_HPOUT_FADE", 4),
+ 	SND_SOC_DAPM_OUTPUT("HPOUT_L"),
+ 	SND_SOC_DAPM_OUTPUT("HPOUT_R"),
+ 
+-	SND_SOC_DAPM_OUT_DRV_E("L_LINEOUT_EN", RK3308_DAC_ANA_CON04, 0, 0,
+-			       NULL, 0, rk3308_codec_lineout_event,
+-			       SND_SOC_DAPM_POST_PMU | SND_SOC_DAPM_POST_PMD),
+-	SND_SOC_DAPM_OUT_DRV_E("R_LINEOUT_EN", RK3308_DAC_ANA_CON04, 4, 0,
+-			       NULL, 0, rk3308_codec_lineout_event,
+-			       SND_SOC_DAPM_POST_PMU | SND_SOC_DAPM_POST_PMD),
++	RK3308_LINEOUT_STEP("L_LINEOUT_EN", 2, RK3308_DAC_ANA_CON04, 0),
++	RK3308_LINEOUT_STEP("R_LINEOUT_EN", 2, RK3308_DAC_ANA_CON04, 4),
+ 	SND_SOC_DAPM_OUTPUT("LINEOUT_L"),
+ 	SND_SOC_DAPM_OUTPUT("LINEOUT_R"),
+ };
+@@ -560,17 +690,23 @@ static const struct snd_soc_dapm_route rk3308_codec_dapm_routes[] = {
+ 	{ "R_HPOUT_EN", NULL, "DAC_R_HPMIX_SEL" },
+ 	{ "L_HPOUT_EN", NULL, "DAC_OUTPUT_VCM" },
+ 	{ "R_HPOUT_EN", NULL, "DAC_OUTPUT_VCM" },
++	{ "L_HPOUT_EN", NULL, "L_HPOUT_MUTE" },
++	{ "R_HPOUT_EN", NULL, "R_HPOUT_MUTE" },
+ 	{ "L_HPOUT_WORK", NULL, "L_HPOUT_EN" },
+ 	{ "R_HPOUT_WORK", NULL, "R_HPOUT_EN" },
+ 	{ "HPOUT_POP_SOUND_L", NULL, "L_HPOUT_WORK" },
+ 	{ "HPOUT_POP_SOUND_R", NULL, "R_HPOUT_WORK" },
+-	{ "HPOUT_L", NULL, "HPOUT_POP_SOUND_L" },
+-	{ "HPOUT_R", NULL, "HPOUT_POP_SOUND_R" },
++	{ "L_HPOUT_FADE", NULL, "HPOUT_POP_SOUND_L" },
++	{ "HPOUT_L", NULL, "L_HPOUT_FADE" },
++	{ "R_HPOUT_FADE", NULL, "HPOUT_POP_SOUND_R" },
++	{ "HPOUT_R", NULL, "R_HPOUT_FADE" },
+ 
+ 	{ "L_LINEOUT_EN", NULL, "DAC_L_HPMIX_SEL" },
  	{ "R_LINEOUT_EN", NULL, "DAC_R_HPMIX_SEL" },
  	{ "L_LINEOUT_EN", NULL, "DAC_OUTPUT_VCM" },
  	{ "R_LINEOUT_EN", NULL, "DAC_OUTPUT_VCM" },
@@ -128,7 +282,7 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  	{ "LINEOUT_L", NULL, "L_LINEOUT_EN" },
  	{ "LINEOUT_R", NULL, "R_LINEOUT_EN" },
  };
-@@ -780,11 +837,57 @@ static const u64 rk3308_selectable_formats =
+@@ -780,11 +916,57 @@ static const u64 rk3308_selectable_formats =
  	SND_SOC_POSSIBLE_DAIFMT_RIGHT_J	|
  	SND_SOC_POSSIBLE_DAIFMT_LEFT_J	|
  	SND_SOC_POSSIBLE_DAIFMT_DSP_A	|
@@ -186,7 +340,7 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  	.hw_params = rk3308_codec_hw_params,
  	.set_fmt = rk3308_codec_set_dai_fmt,
  	.auto_selectable_formats = &rk3308_selectable_formats,
-@@ -877,6 +980,36 @@ static int rk3308_codec_initialize(struct rk3308_codec_priv *rk3308)
+@@ -877,6 +1059,36 @@ static int rk3308_codec_initialize(struct rk3308_codec_priv *rk3308)
  	return 0;
  }
  
@@ -223,7 +377,7 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  static int rk3308_codec_probe(struct snd_soc_component *component)
  {
  	struct rk3308_codec_priv *rk3308 = snd_soc_component_get_drvdata(component);
-@@ -886,7 +1019,7 @@ static int rk3308_codec_probe(struct snd_soc_component *component)
+@@ -886,7 +1098,7 @@ static int rk3308_codec_probe(struct snd_soc_component *component)
  	rk3308_codec_reset(component);
  	rk3308_codec_initialize(rk3308);
  
@@ -232,7 +386,7 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  }
  
  static int rk3308_codec_set_bias_level(struct snd_soc_component *component,
-@@ -938,6 +1071,8 @@ static const struct snd_soc_component_driver rk3308_codec_component_driver = {
+@@ -938,6 +1150,8 @@ static const struct snd_soc_component_driver rk3308_codec_component_driver = {
  	.num_dapm_widgets = ARRAY_SIZE(rk3308_codec_dapm_widgets),
  	.dapm_routes = rk3308_codec_dapm_routes,
  	.num_dapm_routes = ARRAY_SIZE(rk3308_codec_dapm_routes),
@@ -241,7 +395,7 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  };
  
  static const struct regmap_config rk3308_codec_regmap_config = {
-@@ -974,36 +1109,6 @@ static int rk3308_codec_get_version(struct rk3308_codec_priv *rk3308)
+@@ -974,36 +1188,6 @@ static int rk3308_codec_get_version(struct rk3308_codec_priv *rk3308)
  	return 0;
  }
  
@@ -278,7 +432,7 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  static int rk3308_codec_platform_probe(struct platform_device *pdev)
  {
  	struct device_node *np = pdev->dev.of_node;
-@@ -1017,6 +1122,7 @@ static int rk3308_codec_platform_probe(struct platform_device *pdev)
+@@ -1017,6 +1201,7 @@ static int rk3308_codec_platform_probe(struct platform_device *pdev)
  		return -ENOMEM;
  
  	rk3308->dev = dev;
@@ -286,7 +440,7 @@ card's NB_NF with NB_IF, and this driver then also inverts the bit clock.
  
  	rk3308->grf = syscon_regmap_lookup_by_phandle(np, "rockchip,grf");
  	if (IS_ERR(rk3308->grf))
-@@ -1049,10 +1155,6 @@ static int rk3308_codec_platform_probe(struct platform_device *pdev)
+@@ -1049,10 +1234,6 @@ static int rk3308_codec_platform_probe(struct platform_device *pdev)
  
  	platform_set_drvdata(pdev, rk3308);
  
