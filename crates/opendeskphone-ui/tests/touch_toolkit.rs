@@ -380,17 +380,17 @@ fn the_main_button_is_not_green_or_red_on_any_theme() {
     assert_eq!(
         changed,
         [
+            "sunrise",
             "evergreen",
             "merlot",
             "ember",
-            "sunrise",
-            "lanterns",
-            "dunes",
             "summit",
             "eclipse",
+            "forest",
+            "lanterns",
+            "dunes",
             "tartan",
-            "hot-dog-stand",
-            "forest"
+            "hot-dog-stand"
         ]
     );
 }

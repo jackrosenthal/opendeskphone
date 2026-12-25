@@ -199,7 +199,7 @@ Built-in app names: `alarms`, `boxpusher`, `calendar`, `contacts`, `desksparrow`
 
 The built-in theme: a wallpaper and the color palette for every screen.
 
-- **Value:** a theme name, e.g., `dusk`: 1 to 32 letters, digits, `_`, and `-`.  The phone's theme selector and web interface list the themes.  For an unknown name, the phone shows the default theme.
+- **Value:** a theme name, e.g., `dusk`: 1 to 32 letters, digits, `_`, and `-`.  The phone's theme selector and web interface list the themes by category: Gradients, Modern, Solid Colors, Motion Wallpapers, and Patterns.  For an unknown name, the phone shows the default theme.
 - **Default:** the theme chosen on the phone, or else Tides.
 - **Models:** D60, D62, D65, and D80.
 

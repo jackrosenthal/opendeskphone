@@ -195,7 +195,7 @@ fn theme(cfg: &Config) -> pb::Theme {
             .map(|w| pb::ThemeChoice {
                 id: w.id.to_owned(),
                 name: w.name.to_owned(),
-                family: w.family.to_owned(),
+                category: w.category.to_owned(),
             })
             .collect(),
         picture,

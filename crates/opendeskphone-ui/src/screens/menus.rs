@@ -2,6 +2,7 @@
 //! launcher, forward and DND, settings, status pages, and paging.
 
 use super::*;
+use crate::wallpaper::{Category, Wallpaper};
 use opendeskphone_state::{
     AddrSource, AudioPath, CallLogKind, DspStatus, ForwardKind, Registration, Skin, TrialBoot,
     VolumeTarget,
@@ -1893,49 +1894,73 @@ impl Screen for Choices {
 
 /// The theme selector: the idle screen itself (its clock, status icons,
 /// and line-key tabs, drawn by the idle screen's code) over the wallpaper
-/// of the theme the selection is on, in that theme's palette, with one
-/// small bubble at the bottom that names the theme between a left and a
-/// right arrow.  A wallpaper that moves on the idle screen moves here.
-/// Left and Right (and Up and Down) step through the themes, around the
-/// ends; Select saves, Back leaves the setting as it was.
+/// of a theme, in that theme's palette.  A wallpaper that moves on the
+/// idle screen moves here.  The user picks a category of themes
+/// ([`Category`]), and then a theme in it.  While the categories are
+/// listed, the screen shows the theme in use.
+///
+/// With keys, one small bubble at the bottom names a category between a
+/// left and a right arrow, at first the category of the theme in use.
+/// Left and Right (and Up and Down) step through the categories, around
+/// the ends, and Select opens the one named.  The bubble then names a
+/// theme of that category, and the screen shows it: at first the theme in
+/// use if it is there, else the category's first.  The theme in use has a
+/// check mark at the left of its name.  Left and Right step through the
+/// category's themes, around the ends; Select saves the theme and leaves.
+/// Back goes from the themes back to the categories, and from there out
+/// of the selector, leaving the setting as it was.
 ///
 /// Touch: in place of the bubble, a sheet over the lower part of the
-/// screen with a title bar and the themes in rows, the one in use with a
-/// check mark.  A tap on a theme makes it the theme, at once, and the
-/// screen above the sheet shows it.  (A theme the provisioning server
-/// fixed is shown, and not saved.)
+/// screen with a title bar and rows.  At first the rows are the
+/// categories, under the title "Theme", with the name of the theme in use
+/// at the right of its category's row.  A tap on a category lists its
+/// themes under the category's name, the one in use with a check mark.  A
+/// tap on a theme makes it the theme, at once, and the screen above the
+/// sheet shows it.  (A theme the provisioning server fixed is shown, and
+/// not saved.)  The title bar's back button is Back.
 ///
 /// The themes are rows and not a grid of pictures of their wallpapers:
 /// there are forty-odd, each wallpaper is drawn from its description at
 /// the size it is shown, and the idle screen above shows each one whole,
 /// in its colors, which a small picture would not.
 struct Themes {
-    selected: usize,
-    /// On the touch skin, these are the sheet's rows.
+    /// The category the selection is on, or whose themes are listed.
+    category: Category,
+    /// The themes of `category` are listed, and not the categories.
+    open: bool,
+    /// While themes are listed, the screen shows this one: the one the
+    /// selection is on, or, on the touch skin, the theme in use until a
+    /// theme is tapped, and then the one tapped last.
+    selected: &'static Wallpaper,
+    /// The theme saved here last, which is in use before the setting
+    /// catches up.
+    chosen: Option<&'static Wallpaper>,
+    /// Touch: the sheet's rows of categories, and of themes.
+    categories: ListState,
     st: ListState,
     /// The sheet's rows were last drawn in this rectangle.
     rows: IRect,
-    /// Touch: the sheet is to scroll to the selection when it next draws
-    /// (it was opened, or a key stepped).
+    /// Touch: the rows are to scroll to the selection when they next draw
+    /// (they were listed anew, or a key stepped).
     follow: bool,
 }
 
 /// The theme selector, with the theme in use selected.
 pub(crate) fn themes(cfg: &crate::UiConfig) -> Box<dyn Screen> {
-    let current = crate::wallpaper::find_or_default(&cfg.theme).id;
-    let selected = crate::wallpaper::all()
-        .iter()
-        .position(|w| w.id == current)
-        .unwrap_or(0);
+    let current = crate::wallpaper::find_or_default(&cfg.theme);
     Box::new(Themes {
-        selected,
+        category: current.category,
+        open: false,
+        selected: current,
+        chosen: None,
+        categories: ListState::default(),
         st: ListState::default(),
         rows: IRect::default(),
         follow: true,
     })
 }
 
-/// Touch: how many themes the selector's sheet shows at once.
+/// Touch: how many rows the selector's sheet shows at once.
 const THEME_ROWS: i32 = 4;
 
 /// Where the selector's bubble is: centered under the clock and the date,
@@ -1946,23 +1971,76 @@ pub(crate) fn theme_bubble(th: &Theme) -> IRect {
     IRect::new((left + right - w) / 2, th.soft_y - 6 - h, w, h)
 }
 
+/// Touch: scrolls the sheet's rows, `len` of them, so that row `at` is
+/// second from the top, with the row before it above it.
+fn scroll_to(st: &mut ListState, at: usize, len: usize) {
+    st.top = at
+        .saturating_sub(1)
+        .min(len.saturating_sub(THEME_ROWS as usize));
+    st.drag = 0;
+}
+
 impl Themes {
-    fn selected(&self) -> &'static crate::wallpaper::Wallpaper {
-        let all = crate::wallpaper::all();
-        &all[self.selected.min(all.len() - 1)]
+    fn in_use(&self, cx: &Cx) -> &'static Wallpaper {
+        self.chosen
+            .unwrap_or_else(|| crate::wallpaper::find_or_default(&cx.cfg.theme))
     }
 
-    fn step(&mut self, by: usize) {
-        let len = crate::wallpaper::all().len();
-        self.selected = (self.selected + by) % len;
+    fn listed(&self) -> Vec<&'static Wallpaper> {
+        self.category.themes().collect()
+    }
+
+    /// Lists the themes of `category`.
+    fn open(&mut self, cx: &Cx, category: Category) {
+        let in_use = self.in_use(cx);
+        self.category = category;
+        self.open = true;
+        // Touch: the screen goes on showing the theme in use until a tap.
+        self.selected = if in_use.category == category || cx.th.touch() {
+            in_use
+        } else {
+            category.themes().next().unwrap_or(in_use)
+        };
+        self.st = ListState::default();
+        self.follow = true;
+    }
+
+    /// Saves the selected theme, unless the provisioning server fixed the
+    /// theme.
+    fn save(&mut self, cx: &Cx) {
+        if !cx.cfg.theme_locked {
+            cx.post(Command::SetTheme {
+                name: self.selected.id.into(),
+            });
+            self.chosen = Some(self.selected);
+        }
+    }
+
+    /// Moves the selection among the categories, or among the themes
+    /// listed, by `by`, around the ends.
+    fn step(&mut self, by: i32) {
+        let next = |at: usize, len: usize| (at as i32 + by).rem_euclid(len as i32) as usize;
+        if self.open {
+            let listed = self.listed();
+            let at = listed
+                .iter()
+                .position(|w| w.id == self.selected.id)
+                .unwrap_or(0);
+            self.selected = listed[next(at, listed.len())];
+        } else {
+            let at = Category::ALL
+                .iter()
+                .position(|c| *c == self.category)
+                .unwrap_or(0);
+            self.category = Category::ALL[next(at, Category::ALL.len())];
+        }
         self.follow = true;
     }
 
     /// Touch: the idle screen in the upper part of `area`, and the sheet
-    /// of themes under it.
+    /// under it.
     fn draw_touch(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
         let th = cx.th;
-        let all = crate::wallpaper::all();
         let (preview, sheet) = area.split_bottom(th.title_h + THEME_ROWS * th.row_h);
         let old = c.push_clip(preview);
         idle::Idle.draw(
@@ -1979,43 +2057,89 @@ impl Themes {
         c.hit(preview, Hit::Nothing);
         c.fill(sheet, th.bg);
         let (title, rows) = sheet.split_top(th.title_h);
-        widgets::title_bar(c, th, title, tr::THEME, false);
+        widgets::title_bar(
+            c,
+            th,
+            title,
+            if self.open {
+                self.category.name()
+            } else {
+                tr::THEME
+            },
+            false,
+        );
         self.rows = rows;
-        self.st.selected = self.selected;
-        if self.follow {
-            // The selection second from the top, with the theme before it
-            // above it.
-            self.follow = false;
-            self.st.top = self
-                .selected
-                .saturating_sub(1)
-                .min(all.len().saturating_sub(THEME_ROWS as usize));
-            self.st.drag = 0;
-        }
-        // The theme touched last is the one in use (or, fixed by the
-        // server, the one shown); there is no highlight to move.
-        let checked = if cx.cfg.theme_locked {
-            crate::wallpaper::find_or_default(&cx.cfg.theme).id
-        } else {
-            self.selected().id
-        };
+        let follow = std::mem::take(&mut self.follow);
+        let in_use = self.in_use(cx);
         let f = th.font(Font::Normal);
+        if !self.open {
+            let len = Category::ALL.len();
+            if follow {
+                scroll_to(
+                    &mut self.categories,
+                    Category::ALL
+                        .iter()
+                        .position(|c| *c == self.category)
+                        .unwrap_or(0),
+                    len,
+                );
+            }
+            // As the rows of a menu, each with its value.
+            widgets::list(
+                c,
+                th,
+                rows,
+                len,
+                &mut self.categories,
+                th.row_h,
+                false,
+                |c, r, i, _, fg| {
+                    let category = Category::ALL[i];
+                    let (_, rest) = r.split_left(th.title_pad);
+                    let value = if category == in_use.category {
+                        in_use.name
+                    } else {
+                        ""
+                    };
+                    widgets::key_value(
+                        c,
+                        th,
+                        IRect {
+                            w: rest.w - th.pad,
+                            ..rest
+                        },
+                        category.name(),
+                        value,
+                        fg,
+                        th.secondary,
+                    );
+                },
+            );
+            return;
+        }
+        let listed = self.listed();
+        if follow {
+            match listed.iter().position(|w| w.id == self.selected.id) {
+                Some(at) => scroll_to(&mut self.st, at, listed.len()),
+                None => self.st = ListState::default(),
+            }
+        }
         widgets::list(
             c,
             th,
             rows,
-            all.len(),
+            listed.len(),
             &mut self.st,
             th.row_h,
             false,
             |c, r, i, _, fg| {
                 let (mark, rest) = r.split_left(th.back_w);
-                if all[i].id == checked
+                if listed[i].id == in_use.id
                     && let Some(icon) = th.icon("ok")
                 {
                     c.icon_in(icon, mark, th.accent);
                 }
-                c.text_in(f, rest, all[i].name, fg, HAlign::Left);
+                c.text_in(f, rest, listed[i].name, fg, HAlign::Left);
             },
         );
     }
@@ -2031,8 +2155,12 @@ impl Screen for Themes {
     fn motion(&self) -> bool {
         true
     }
-    fn look(&self, _cx: &Cx) -> Option<&'static crate::wallpaper::Wallpaper> {
-        Some(self.selected())
+    fn look(&self, cx: &Cx) -> Option<&'static Wallpaper> {
+        Some(if self.open {
+            self.selected
+        } else {
+            self.in_use(cx)
+        })
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
         // Touch: a tap saves, and the sheet's title bar has the way back.
@@ -2040,7 +2168,7 @@ impl Screen for Themes {
             return Vec::new();
         }
         // A theme the provisioning server fixed can be looked at only.
-        let select = if cx.cfg.theme_locked {
+        let select = if self.open && cx.cfg.theme_locked {
             soft(0, "")
         } else {
             soft(1, tr::SELECT)
@@ -2048,7 +2176,12 @@ impl Screen for Themes {
         vec![select, soft(0, ""), soft(0, ""), soft(4, tr::BACK)]
     }
     fn list_state(&mut self, _cx: &Cx) -> Option<(&mut ListState, usize)> {
-        Some((&mut self.st, crate::wallpaper::all().len()))
+        if self.open {
+            let len = self.category.themes().count();
+            Some((&mut self.st, len))
+        } else {
+            Some((&mut self.categories, Category::ALL.len()))
+        }
     }
     /// A finger on the sheet moves the sheet's rows and nothing else, and
     /// the idle screen above the sheet takes the phone far longer to draw
@@ -2057,39 +2190,48 @@ impl Screen for Themes {
         Some(self.rows).filter(|r| !r.is_empty())
     }
     fn tap(&mut self, cx: &Cx, hit: Hit, _x: i32, _y: i32) -> Nav {
-        match hit {
-            // Shown in the theme, and saved.
-            Hit::Row { row, .. } if (row as usize) < crate::wallpaper::all().len() => {
-                self.selected = row as usize;
-                if !cx.cfg.theme_locked {
-                    cx.post(Command::SetTheme {
-                        name: self.selected().id.into(),
-                    });
-                }
-                Nav::Stay
-            }
-            _ => Nav::Ignored,
+        let Hit::Row { row, .. } = hit else {
+            return Nav::Ignored;
+        };
+        if !self.open {
+            let Some(category) = Category::ALL.get(row as usize) else {
+                return Nav::Ignored;
+            };
+            self.open(cx, *category);
+            return Nav::Stay;
         }
+        // Shown in the theme, and saved.
+        let Some(theme) = self.listed().get(row as usize).copied() else {
+            return Nav::Ignored;
+        };
+        self.selected = theme;
+        self.save(cx);
+        Nav::Stay
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         match id {
+            1 if !self.open => {
+                self.open(cx, self.category);
+                Nav::Stay
+            }
             1 if !cx.cfg.theme_locked => {
-                cx.post(Command::SetTheme {
-                    name: self.selected().id.into(),
-                });
+                self.save(cx);
                 Nav::Pop
+            }
+            4 if self.open => {
+                self.open = false;
+                Nav::Stay
             }
             4 => Nav::Pop,
             _ => Nav::Stay,
         }
     }
     fn key(&mut self, cx: &Cx, key: Key) -> Nav {
-        let len = crate::wallpaper::all().len();
         match key {
-            Key::Left | Key::Up => self.step(len - 1),
+            Key::Left | Key::Up => self.step(-1),
             Key::Right | Key::Down => self.step(1),
             Key::Select => return self.softkey(cx, 1),
-            Key::Cancel => return Nav::Pop,
+            Key::Cancel => return self.softkey(cx, 4),
             _ => return Nav::Ignored,
         }
         Nav::Stay
@@ -2134,13 +2276,24 @@ impl Screen for Themes {
             );
         }
         let text = r.inset_xy(inset + arrow_w + th.pad, 0);
-        c.text_in(
-            th.font(Font::Bold),
-            text,
-            self.selected().name,
-            th.sk_fg,
-            HAlign::Center,
-        );
+        let font = th.font(Font::Bold);
+        let name = if self.open {
+            self.selected.name
+        } else {
+            self.category.name()
+        };
+        c.text_in(font, text, name, th.sk_fg, HAlign::Center);
+        if self.open
+            && self.selected.id == self.in_use(cx).id
+            && let Some(icon) = th.icon("ok")
+        {
+            let left = text.x + (text.w - font.width(name).min(text.w)) / 2;
+            c.icon_in(
+                icon,
+                IRect::new(left - th.pad / 2 - th.icon, r.y, th.icon, r.h),
+                th.sk_fg,
+            );
+        }
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         // The clock goes on, as on the idle screen.

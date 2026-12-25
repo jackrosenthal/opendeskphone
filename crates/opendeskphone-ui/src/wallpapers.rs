@@ -12,7 +12,7 @@ const fn solid(id: &'static str, name: &'static str, color: Rgb, scheme: Scheme)
     Wallpaper {
         id,
         name,
-        family: Family::Solids,
+        category: Category::SolidColors,
         scheme,
         tweaks: &[],
         spec: Spec {
@@ -24,7 +24,7 @@ const fn solid(id: &'static str, name: &'static str, color: Rgb, scheme: Scheme)
     }
 }
 
-/// The facets of the first wallpaper, leaning right and leaning left.
+/// The facets of Harbor, leaning right and leaning left.
 const FACETS_RIGHT: &[Band] = &[(60, 170, 120, 0), (330, 150, 88, 0), (560, 190, 128, 0)];
 const FACETS_LEFT: &[Band] = &[(-120, 160, 96, 0), (130, 140, 72, 0), (300, 170, 112, 0)];
 
@@ -61,11 +61,11 @@ static ORIGINAL: Spec = Spec {
 /// The first wallpaper in another hue: its gradient from the stops, its
 /// facets lit by `light`.
 macro_rules! facets {
-    ($id:expr, $name:expr, $stops:expr, $light:expr, $colors:expr $(,)?) => {
+    ($id:expr, $name:expr, $category:expr, $stops:expr, $light:expr, $colors:expr $(,)?) => {
         Wallpaper {
             id: $id,
             name: $name,
-            family: Family::Facets,
+            category: $category,
             scheme: $colors,
             tweaks: &[],
             spec: Spec {
@@ -122,115 +122,11 @@ const REGATTA_ROLES: &[(&str, Rgb)] = &[
 ];
 
 static ALL: [Wallpaper; 42] = [
-    // ------------------------------------------------------------- Facets
-    Wallpaper {
-        id: "harbor",
-        name: "Harbor",
-        family: Family::Facets,
-        scheme: Scheme::Skin,
-        tweaks: &[],
-        spec: Spec {
-            base: Base::Original,
-            layers: &[],
-            dither: false,
-            moves: None,
-        },
-    },
-    facets!(
-        "evergreen",
-        "Evergreen",
-        &[
-            (0, 0x14221C),
-            (21, 0x103426),
-            (55, 0x0D2E22),
-            (100, 0x0A1C16)
-        ],
-        0x08301C,
-        Scheme::Dark {
-            primary: 0x1F6E4E,
-            surface: 0x0F1E18
-        },
-    ),
-    facets!(
-        "merlot",
-        "Merlot",
-        &[
-            (0, 0x26151B),
-            (21, 0x3C1020),
-            (55, 0x360D1C),
-            (100, 0x200A12)
-        ],
-        0x380C18,
-        Scheme::Dark {
-            primary: 0x8E2440,
-            surface: 0x211015
-        },
-    ),
-    facets!(
-        "graphite",
-        "Graphite",
-        &[
-            (0, 0x1E1F21),
-            (21, 0x26282B),
-            (55, 0x222427),
-            (100, 0x151618)
-        ],
-        0x1E2024,
-        Scheme::Dark {
-            primary: 0x4A5562,
-            surface: 0x1E1F21
-        },
-    ),
-    facets!(
-        "amethyst",
-        "Amethyst",
-        &[
-            (0, 0x1E182C),
-            (21, 0x261444),
-            (55, 0x22123E),
-            (100, 0x140C26)
-        ],
-        0x241238,
-        Scheme::Dark {
-            primary: 0x5B3A9E,
-            surface: 0x171123
-        },
-    ),
-    facets!(
-        "ember",
-        "Ember",
-        &[
-            (0, 0x2A1A14),
-            (21, 0x402010),
-            (55, 0x381C0E),
-            (100, 0x22100A)
-        ],
-        0x381806,
-        Scheme::Dark {
-            primary: 0x9A4A1C,
-            surface: 0x21140E
-        },
-    ),
-    facets!(
-        "lagoon",
-        "Lagoon",
-        &[
-            (0, 0x122226),
-            (21, 0x0C343C),
-            (55, 0x0A2E36),
-            (100, 0x081C22)
-        ],
-        0x063034,
-        Scheme::Dark {
-            primary: 0x1A6C78,
-            surface: 0x0D1D20
-        },
-    ),
     // ---------------------------------------------------------- Gradients
     Wallpaper {
         id: "dusk",
         name: "Dusk",
-        family: Family::Gradients,
+        category: Category::Gradients,
         scheme: Scheme::Dark {
             primary: 0x5A3A8A,
             surface: 0x161226,
@@ -252,7 +148,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "aurora",
         name: "Aurora",
-        family: Family::Gradients,
+        category: Category::Gradients,
         scheme: Scheme::Dark {
             primary: 0x187260,
             surface: 0x081923,
@@ -297,7 +193,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "deep-sea",
         name: "Deep Sea",
-        family: Family::Gradients,
+        category: Category::Gradients,
         scheme: Scheme::Dark {
             primary: 0x14687A,
             surface: 0x061921,
@@ -323,7 +219,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "slate",
         name: "Slate",
-        family: Family::Gradients,
+        category: Category::Gradients,
         scheme: Scheme::Dark {
             primary: 0x4A5A6E,
             surface: 0x181D24,
@@ -343,7 +239,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "nebula",
         name: "Nebula",
-        family: Family::Gradients,
+        category: Category::Gradients,
         scheme: Scheme::Dark {
             primary: 0x7A2E86,
             surface: 0x1D1027,
@@ -388,7 +284,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "sunrise",
         name: "Sunrise",
-        family: Family::Gradients,
+        category: Category::Gradients,
         scheme: Scheme::Light {
             primary: 0xB0503A,
             surface: 0xF6EAE2,
@@ -409,7 +305,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "mist",
         name: "Mist",
-        family: Family::Gradients,
+        category: Category::Gradients,
         scheme: Scheme::Light {
             primary: 0x45617E,
             surface: 0xECEFF3,
@@ -426,10 +322,355 @@ static ALL: [Wallpaper; 42] = [
             moves: None,
         },
     },
+    // ------------------------------------------------------------- Modern
+    Wallpaper {
+        id: "harbor",
+        name: "Harbor",
+        category: Category::Modern,
+        scheme: Scheme::Skin,
+        tweaks: &[],
+        spec: Spec {
+            base: Base::Original,
+            layers: &[],
+            dither: false,
+            moves: None,
+        },
+    },
+    facets!(
+        "evergreen",
+        "Evergreen",
+        Category::Modern,
+        &[
+            (0, 0x14221C),
+            (21, 0x103426),
+            (55, 0x0D2E22),
+            (100, 0x0A1C16)
+        ],
+        0x08301C,
+        Scheme::Dark {
+            primary: 0x1F6E4E,
+            surface: 0x0F1E18
+        },
+    ),
+    facets!(
+        "merlot",
+        "Merlot",
+        Category::Modern,
+        &[
+            (0, 0x26151B),
+            (21, 0x3C1020),
+            (55, 0x360D1C),
+            (100, 0x200A12)
+        ],
+        0x380C18,
+        Scheme::Dark {
+            primary: 0x8E2440,
+            surface: 0x211015
+        },
+    ),
+    facets!(
+        "graphite",
+        "Graphite",
+        Category::Modern,
+        &[
+            (0, 0x1E1F21),
+            (21, 0x26282B),
+            (55, 0x222427),
+            (100, 0x151618)
+        ],
+        0x1E2024,
+        Scheme::Dark {
+            primary: 0x4A5562,
+            surface: 0x1E1F21
+        },
+    ),
+    facets!(
+        "amethyst",
+        "Amethyst",
+        Category::Modern,
+        &[
+            (0, 0x1E182C),
+            (21, 0x261444),
+            (55, 0x22123E),
+            (100, 0x140C26)
+        ],
+        0x241238,
+        Scheme::Dark {
+            primary: 0x5B3A9E,
+            surface: 0x171123
+        },
+    ),
+    facets!(
+        "ember",
+        "Ember",
+        Category::Modern,
+        &[
+            (0, 0x2A1A14),
+            (21, 0x402010),
+            (55, 0x381C0E),
+            (100, 0x22100A)
+        ],
+        0x381806,
+        Scheme::Dark {
+            primary: 0x9A4A1C,
+            surface: 0x21140E
+        },
+    ),
+    facets!(
+        "lagoon",
+        "Lagoon",
+        Category::Modern,
+        &[
+            (0, 0x122226),
+            (21, 0x0C343C),
+            (55, 0x0A2E36),
+            (100, 0x081C22)
+        ],
+        0x063034,
+        Scheme::Dark {
+            primary: 0x1A6C78,
+            surface: 0x0D1D20
+        },
+    ),
+    Wallpaper {
+        id: "slant",
+        name: "Slant",
+        category: Category::Modern,
+        scheme: Scheme::Dark {
+            primary: 0x1E6474,
+            surface: 0x0E1D26,
+        },
+        tweaks: &[],
+        spec: Spec {
+            base: Base::Grad(Grad::Linear {
+                ax: 1,
+                ay: 0,
+                stops: &[(0, 0x10202C), (100, 0x16303E)],
+            }),
+            layers: &[
+                // The clock and the date are where x - y is between -170
+                // and 205: the bands keep clear of them.
+                Layer::Bands {
+                    num: -1,
+                    den: 1,
+                    add: false,
+                    color: 0x1E5468,
+                    bands: &[(230, 96, 170, 170), (-330, 130, 110, 110)],
+                },
+                Layer::Bands {
+                    num: -1,
+                    den: 1,
+                    add: false,
+                    color: 0x2A7C82,
+                    bands: &[(334, 44, 170, 170), (420, 160, 70, 70)],
+                },
+                Layer::Bands {
+                    num: -1,
+                    den: 1,
+                    add: false,
+                    color: 0xC89A48,
+                    bands: &[(326, 8, 220, 220)],
+                },
+            ],
+            dither: true,
+            moves: None,
+        },
+    },
+    Wallpaper {
+        id: "prism",
+        name: "Prism",
+        category: Category::Modern,
+        scheme: Scheme::Dark {
+            primary: 0x4A3EA8,
+            surface: 0x14122B,
+        },
+        tweaks: &[],
+        spec: Spec {
+            base: Base::Poly {
+                grad: Grad::Linear {
+                    ax: 3,
+                    ay: 2,
+                    stops: &[(0, 0x1C2A6A), (50, 0x3A2A78), (100, 0x1A1440)],
+                },
+                cell: 56,
+                jitter: 14,
+                seed: 4,
+                amp: 9,
+            },
+            layers: &[],
+            dither: true,
+            moves: None,
+        },
+    },
+    Wallpaper {
+        id: "glacier",
+        name: "Glacier",
+        category: Category::Modern,
+        scheme: Scheme::Dark {
+            primary: 0x1A6E84,
+            surface: 0x0A1D23,
+        },
+        tweaks: &[],
+        spec: Spec {
+            base: Base::Poly {
+                grad: Grad::Radial {
+                    cx: 480,
+                    cy: 0,
+                    r: 560,
+                    stops: &[(0, 0x1E7488), (50, 0x124A5E), (100, 0x0A2030)],
+                },
+                cell: 44,
+                jitter: 11,
+                seed: 12,
+                amp: 8,
+            },
+            layers: &[],
+            dither: true,
+            moves: None,
+        },
+    },
+    Wallpaper {
+        id: "summit",
+        name: "Summit",
+        category: Category::Modern,
+        scheme: Scheme::Dark {
+            primary: 0x2E6E52,
+            surface: 0x131E19,
+        },
+        tweaks: &[],
+        spec: Spec {
+            base: Base::Grad(Grad::Linear {
+                ax: 2,
+                ay: 3,
+                stops: &[(0, 0x1C2E28), (100, 0x10201C)],
+            }),
+            layers: &[Layer::Contours {
+                seed: 8,
+                scale: 150,
+                levels: 14,
+                color: 0x7CB094,
+                alpha: 60,
+                major: 4,
+                major_alpha: 120,
+            }],
+            dither: true,
+            moves: None,
+        },
+    },
+    Wallpaper {
+        id: "pinpoint",
+        name: "Pinpoint",
+        category: Category::Modern,
+        scheme: Scheme::Dark {
+            primary: 0x4E5866,
+            surface: 0x1D1F23,
+        },
+        tweaks: &[],
+        spec: Spec {
+            base: Base::Grad(Grad::Radial {
+                cx: 150,
+                cy: 136,
+                r: 420,
+                stops: &[(0, 0x2A2D33), (100, 0x16181C)],
+            }),
+            layers: &[Layer::Dots {
+                px: 16,
+                py: 16,
+                r: 22,
+                stagger: false,
+                color: 0x8C96A6,
+                alpha: 90,
+            }],
+            dither: true,
+            moves: None,
+        },
+    },
+    Wallpaper {
+        id: "eclipse",
+        name: "Eclipse",
+        category: Category::Modern,
+        scheme: Scheme::Dark {
+            primary: 0x8A4440,
+            surface: 0x1D171B,
+        },
+        tweaks: &[],
+        spec: Spec {
+            base: Base::Grad(Grad::Linear {
+                ax: 1,
+                ay: 1,
+                stops: &[(0, 0x221C24), (100, 0x15121A)],
+            }),
+            layers: &[
+                Layer::Circles {
+                    soft: 0,
+                    rim: 0,
+                    circles: &[
+                        (390, 290, 210, 0x3A2C3C, 256),
+                        (390, 290, 150, 0x5A3440, 256),
+                        (390, 290, 92, 0x8A4440, 256),
+                    ],
+                },
+                Layer::Circles {
+                    soft: 0,
+                    rim: 0,
+                    circles: &[(60, -30, 120, 0x2E2632, 256)],
+                },
+            ],
+            dither: true,
+            moves: None,
+        },
+    },
+    // ------------------------------------------------------- Solid Colors
+    solid(
+        "black",
+        "Black",
+        0x000000,
+        Scheme::Dark {
+            primary: 0x444444,
+            surface: 0x0A0A0A,
+        },
+    ),
+    solid(
+        "charcoal",
+        "Charcoal",
+        0x24262A,
+        Scheme::Dark {
+            primary: 0x4A5058,
+            surface: 0x1C1D20,
+        },
+    ),
+    solid(
+        "navy",
+        "Navy",
+        0x12213C,
+        Scheme::Dark {
+            primary: 0x2A4E8E,
+            surface: 0x0F1828,
+        },
+    ),
+    solid(
+        "forest",
+        "Forest",
+        0x14302A,
+        Scheme::Dark {
+            primary: 0x226A54,
+            surface: 0x0F1E1A,
+        },
+    ),
+    solid(
+        "stone",
+        "Stone",
+        0xD9D5CE,
+        Scheme::Light {
+            primary: 0x5E6470,
+            surface: 0xECE9E4,
+        },
+    ),
+    // -------------------------------------------------- Motion Wallpapers
     Wallpaper {
         id: "regatta",
         name: "Regatta",
-        family: Family::Gradients,
+        category: Category::Motion,
         scheme: REGATTA,
         tweaks: REGATTA_ROLES,
         spec: Spec {
@@ -467,11 +708,10 @@ static ALL: [Wallpaper; 42] = [
             }),
         },
     },
-    // ------------------------------------------------------------ Bubbles
     Wallpaper {
         id: "bokeh",
         name: "Bokeh",
-        family: Family::Bubbles,
+        category: Category::Motion,
         scheme: Scheme::Dark {
             primary: 0x3E56A8,
             surface: 0x111827,
@@ -516,7 +756,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "fizz",
         name: "Fizz",
-        family: Family::Bubbles,
+        category: Category::Motion,
         scheme: Scheme::Dark {
             primary: 0x1C7480,
             surface: 0x081C1E,
@@ -558,7 +798,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "lanterns",
         name: "Lanterns",
-        family: Family::Bubbles,
+        category: Category::Motion,
         scheme: Scheme::Dark {
             primary: 0xA04A22,
             surface: 0x231311,
@@ -599,7 +839,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "orbit",
         name: "Orbit",
-        family: Family::Bubbles,
+        category: Category::Motion,
         scheme: Scheme::Dark {
             primary: 0x4A4AB8,
             surface: 0x13122B,
@@ -635,7 +875,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "pebbles",
         name: "Pebbles",
-        family: Family::Bubbles,
+        category: Category::Motion,
         scheme: Scheme::Light {
             primary: 0x7A6450,
             surface: 0xEFEAE2,
@@ -662,108 +902,10 @@ static ALL: [Wallpaper; 42] = [
             }),
         },
     },
-    // ------------------------------------------------------------- Modern
-    Wallpaper {
-        id: "slant",
-        name: "Slant",
-        family: Family::Modern,
-        scheme: Scheme::Dark {
-            primary: 0x1E6474,
-            surface: 0x0E1D26,
-        },
-        tweaks: &[],
-        spec: Spec {
-            base: Base::Grad(Grad::Linear {
-                ax: 1,
-                ay: 0,
-                stops: &[(0, 0x10202C), (100, 0x16303E)],
-            }),
-            layers: &[
-                // The clock and the date are where x - y is between -170
-                // and 205: the bands keep clear of them.
-                Layer::Bands {
-                    num: -1,
-                    den: 1,
-                    add: false,
-                    color: 0x1E5468,
-                    bands: &[(230, 96, 170, 170), (-330, 130, 110, 110)],
-                },
-                Layer::Bands {
-                    num: -1,
-                    den: 1,
-                    add: false,
-                    color: 0x2A7C82,
-                    bands: &[(334, 44, 170, 170), (420, 160, 70, 70)],
-                },
-                Layer::Bands {
-                    num: -1,
-                    den: 1,
-                    add: false,
-                    color: 0xC89A48,
-                    bands: &[(326, 8, 220, 220)],
-                },
-            ],
-            dither: true,
-            moves: None,
-        },
-    },
-    Wallpaper {
-        id: "prism",
-        name: "Prism",
-        family: Family::Modern,
-        scheme: Scheme::Dark {
-            primary: 0x4A3EA8,
-            surface: 0x14122B,
-        },
-        tweaks: &[],
-        spec: Spec {
-            base: Base::Poly {
-                grad: Grad::Linear {
-                    ax: 3,
-                    ay: 2,
-                    stops: &[(0, 0x1C2A6A), (50, 0x3A2A78), (100, 0x1A1440)],
-                },
-                cell: 56,
-                jitter: 14,
-                seed: 4,
-                amp: 9,
-            },
-            layers: &[],
-            dither: true,
-            moves: None,
-        },
-    },
-    Wallpaper {
-        id: "glacier",
-        name: "Glacier",
-        family: Family::Modern,
-        scheme: Scheme::Dark {
-            primary: 0x1A6E84,
-            surface: 0x0A1D23,
-        },
-        tweaks: &[],
-        spec: Spec {
-            base: Base::Poly {
-                grad: Grad::Radial {
-                    cx: 480,
-                    cy: 0,
-                    r: 560,
-                    stops: &[(0, 0x1E7488), (50, 0x124A5E), (100, 0x0A2030)],
-                },
-                cell: 44,
-                jitter: 11,
-                seed: 12,
-                amp: 8,
-            },
-            layers: &[],
-            dither: true,
-            moves: None,
-        },
-    },
     Wallpaper {
         id: "tides",
         name: "Tides",
-        family: Family::Modern,
+        category: Category::Motion,
         scheme: Scheme::Dark {
             primary: 0x1A5C86,
             surface: 0x091B2D,
@@ -829,7 +971,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "dunes",
         name: "Dunes",
-        family: Family::Modern,
+        category: Category::Motion,
         scheme: Scheme::Dark {
             primary: 0x9A4E30,
             surface: 0x261711,
@@ -880,65 +1022,9 @@ static ALL: [Wallpaper; 42] = [
         },
     },
     Wallpaper {
-        id: "summit",
-        name: "Summit",
-        family: Family::Modern,
-        scheme: Scheme::Dark {
-            primary: 0x2E6E52,
-            surface: 0x131E19,
-        },
-        tweaks: &[],
-        spec: Spec {
-            base: Base::Grad(Grad::Linear {
-                ax: 2,
-                ay: 3,
-                stops: &[(0, 0x1C2E28), (100, 0x10201C)],
-            }),
-            layers: &[Layer::Contours {
-                seed: 8,
-                scale: 150,
-                levels: 14,
-                color: 0x7CB094,
-                alpha: 60,
-                major: 4,
-                major_alpha: 120,
-            }],
-            dither: true,
-            moves: None,
-        },
-    },
-    Wallpaper {
-        id: "pinpoint",
-        name: "Pinpoint",
-        family: Family::Modern,
-        scheme: Scheme::Dark {
-            primary: 0x4E5866,
-            surface: 0x1D1F23,
-        },
-        tweaks: &[],
-        spec: Spec {
-            base: Base::Grad(Grad::Radial {
-                cx: 150,
-                cy: 136,
-                r: 420,
-                stops: &[(0, 0x2A2D33), (100, 0x16181C)],
-            }),
-            layers: &[Layer::Dots {
-                px: 16,
-                py: 16,
-                r: 22,
-                stagger: false,
-                color: 0x8C96A6,
-                alpha: 90,
-            }],
-            dither: true,
-            moves: None,
-        },
-    },
-    Wallpaper {
         id: "drift",
         name: "Drift",
-        family: Family::Modern,
+        category: Category::Motion,
         scheme: Scheme::Dark {
             primary: 0x2E5A9A,
             surface: 0x121D2D,
@@ -970,46 +1056,11 @@ static ALL: [Wallpaper; 42] = [
             }),
         },
     },
-    Wallpaper {
-        id: "eclipse",
-        name: "Eclipse",
-        family: Family::Modern,
-        scheme: Scheme::Dark {
-            primary: 0x8A4440,
-            surface: 0x1D171B,
-        },
-        tweaks: &[],
-        spec: Spec {
-            base: Base::Grad(Grad::Linear {
-                ax: 1,
-                ay: 1,
-                stops: &[(0, 0x221C24), (100, 0x15121A)],
-            }),
-            layers: &[
-                Layer::Circles {
-                    soft: 0,
-                    rim: 0,
-                    circles: &[
-                        (390, 290, 210, 0x3A2C3C, 256),
-                        (390, 290, 150, 0x5A3440, 256),
-                        (390, 290, 92, 0x8A4440, 256),
-                    ],
-                },
-                Layer::Circles {
-                    soft: 0,
-                    rim: 0,
-                    circles: &[(60, -30, 120, 0x2E2632, 256)],
-                },
-            ],
-            dither: true,
-            moves: None,
-        },
-    },
-    // ------------------------------------------------------------ Classic
+    // ----------------------------------------------------------- Patterns
     Wallpaper {
         id: "houndstooth",
         name: "Houndstooth",
-        family: Family::Classic,
+        category: Category::Patterns,
         scheme: Scheme::Dark {
             primary: 0x6E5E4E,
             surface: 0x1E1B19,
@@ -1031,7 +1082,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "herringbone",
         name: "Herringbone",
-        family: Family::Classic,
+        category: Category::Patterns,
         scheme: Scheme::Dark {
             primary: 0x44586E,
             surface: 0x151B23,
@@ -1056,7 +1107,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "chevron",
         name: "Chevron",
-        family: Family::Classic,
+        category: Category::Patterns,
         scheme: Scheme::Dark {
             primary: 0x2E6A60,
             surface: 0x121F1D,
@@ -1078,7 +1129,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "tartan",
         name: "Tartan",
-        family: Family::Classic,
+        category: Category::Patterns,
         scheme: Scheme::Dark {
             primary: 0x1F5E4A,
             surface: 0x0D1915,
@@ -1115,7 +1166,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "argyle",
         name: "Argyle",
-        family: Family::Classic,
+        category: Category::Patterns,
         scheme: Scheme::Dark {
             primary: 0x6A4478,
             surface: 0x1D1523,
@@ -1141,7 +1192,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "polka",
         name: "Polka",
-        family: Family::Classic,
+        category: Category::Patterns,
         scheme: Scheme::Dark {
             primary: 0x34508A,
             surface: 0x111929,
@@ -1164,7 +1215,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "pinstripe",
         name: "Pinstripe",
-        family: Family::Classic,
+        category: Category::Patterns,
         scheme: Scheme::Dark {
             primary: 0x3A4668,
             surface: 0x13161F,
@@ -1188,7 +1239,7 @@ static ALL: [Wallpaper; 42] = [
     Wallpaper {
         id: "hot-dog-stand",
         name: "Hot Dog Stand",
-        family: Family::Classic,
+        category: Category::Patterns,
         scheme: Scheme::Hand(Palette {
             bg: KETCHUP_MUSTARD.1,
             fg: 0x000000,
@@ -1231,50 +1282,4 @@ static ALL: [Wallpaper; 42] = [
             moves: None,
         },
     },
-    // ------------------------------------------------------------- Solids
-    solid(
-        "black",
-        "Black",
-        0x000000,
-        Scheme::Dark {
-            primary: 0x444444,
-            surface: 0x0A0A0A,
-        },
-    ),
-    solid(
-        "charcoal",
-        "Charcoal",
-        0x24262A,
-        Scheme::Dark {
-            primary: 0x4A5058,
-            surface: 0x1C1D20,
-        },
-    ),
-    solid(
-        "navy",
-        "Navy",
-        0x12213C,
-        Scheme::Dark {
-            primary: 0x2A4E8E,
-            surface: 0x0F1828,
-        },
-    ),
-    solid(
-        "forest",
-        "Forest",
-        0x14302A,
-        Scheme::Dark {
-            primary: 0x226A54,
-            surface: 0x0F1E1A,
-        },
-    ),
-    solid(
-        "stone",
-        "Stone",
-        0xD9D5CE,
-        Scheme::Light {
-            primary: 0x5E6470,
-            surface: 0xECE9E4,
-        },
-    ),
 ];

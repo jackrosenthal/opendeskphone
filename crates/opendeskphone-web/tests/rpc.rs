@@ -1437,8 +1437,26 @@ async fn the_theme_setting() {
     assert_eq!(choices.len(), opendeskphone_state::THEMES.len());
     assert_eq!(
         choices[0],
-        serde_json::json!({ "id": "harbor", "name": "Harbor", "family": "Facets" })
+        serde_json::json!({ "id": "dusk", "name": "Dusk", "category": "Gradients" })
     );
+    // Grouped by category, in the phone's order of the categories.
+    let mut categories: Vec<&str> = choices
+        .iter()
+        .map(|c| c["category"].as_str().unwrap())
+        .collect();
+    categories.dedup();
+    assert_eq!(
+        categories,
+        [
+            "Gradients",
+            "Modern",
+            "Solid Colors",
+            "Motion Wallpapers",
+            "Patterns"
+        ]
+    );
+    let pebbles = choices.iter().find(|c| c["id"] == "pebbles").unwrap();
+    assert_eq!(pebbles["category"], "Motion Wallpapers");
 
     // A choice is kept on the phone and is in effect.
     let r = set("dusk").await;

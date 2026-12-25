@@ -7,28 +7,21 @@
 pub const DEFAULT_THEME: &str = "tides";
 
 /// One built-in theme: its name in the configuration, the name shown,
-/// and the family it is listed under.
+/// and the category it is listed under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThemeName {
     pub id: &'static str,
     pub name: &'static str,
-    pub family: &'static str,
+    pub category: &'static str,
 }
 
-const fn w(id: &'static str, name: &'static str, family: &'static str) -> ThemeName {
-    ThemeName { id, name, family }
+const fn w(id: &'static str, name: &'static str, category: &'static str) -> ThemeName {
+    ThemeName { id, name, category }
 }
 
-/// Every built-in theme, grouped by family.  The default is
-/// [`DEFAULT_THEME`].
+/// Every built-in theme, grouped by category, in the order the phone
+/// lists the categories.  The default is [`DEFAULT_THEME`].
 pub const THEMES: [ThemeName; 42] = [
-    w("harbor", "Harbor", "Facets"),
-    w("evergreen", "Evergreen", "Facets"),
-    w("merlot", "Merlot", "Facets"),
-    w("graphite", "Graphite", "Facets"),
-    w("amethyst", "Amethyst", "Facets"),
-    w("ember", "Ember", "Facets"),
-    w("lagoon", "Lagoon", "Facets"),
     w("dusk", "Dusk", "Gradients"),
     w("aurora", "Aurora", "Gradients"),
     w("deep-sea", "Deep Sea", "Gradients"),
@@ -36,32 +29,39 @@ pub const THEMES: [ThemeName; 42] = [
     w("nebula", "Nebula", "Gradients"),
     w("sunrise", "Sunrise", "Gradients"),
     w("mist", "Mist", "Gradients"),
-    w("regatta", "Regatta", "Gradients"),
-    w("bokeh", "Bokeh", "Bubbles"),
-    w("fizz", "Fizz", "Bubbles"),
-    w("lanterns", "Lanterns", "Bubbles"),
-    w("orbit", "Orbit", "Bubbles"),
-    w("pebbles", "Pebbles", "Bubbles"),
+    w("harbor", "Harbor", "Modern"),
+    w("evergreen", "Evergreen", "Modern"),
+    w("merlot", "Merlot", "Modern"),
+    w("graphite", "Graphite", "Modern"),
+    w("amethyst", "Amethyst", "Modern"),
+    w("ember", "Ember", "Modern"),
+    w("lagoon", "Lagoon", "Modern"),
     w("slant", "Slant", "Modern"),
     w("prism", "Prism", "Modern"),
     w("glacier", "Glacier", "Modern"),
-    w("tides", "Tides", "Modern"),
-    w("dunes", "Dunes", "Modern"),
     w("summit", "Summit", "Modern"),
     w("pinpoint", "Pinpoint", "Modern"),
-    w("drift", "Drift", "Modern"),
     w("eclipse", "Eclipse", "Modern"),
-    w("houndstooth", "Houndstooth", "Classic"),
-    w("herringbone", "Herringbone", "Classic"),
-    w("chevron", "Chevron", "Classic"),
-    w("tartan", "Tartan", "Classic"),
-    w("argyle", "Argyle", "Classic"),
-    w("polka", "Polka", "Classic"),
-    w("pinstripe", "Pinstripe", "Classic"),
-    w("hot-dog-stand", "Hot Dog Stand", "Classic"),
-    w("black", "Black", "Solids"),
-    w("charcoal", "Charcoal", "Solids"),
-    w("navy", "Navy", "Solids"),
-    w("forest", "Forest", "Solids"),
-    w("stone", "Stone", "Solids"),
+    w("black", "Black", "Solid Colors"),
+    w("charcoal", "Charcoal", "Solid Colors"),
+    w("navy", "Navy", "Solid Colors"),
+    w("forest", "Forest", "Solid Colors"),
+    w("stone", "Stone", "Solid Colors"),
+    w("regatta", "Regatta", "Motion Wallpapers"),
+    w("bokeh", "Bokeh", "Motion Wallpapers"),
+    w("fizz", "Fizz", "Motion Wallpapers"),
+    w("lanterns", "Lanterns", "Motion Wallpapers"),
+    w("orbit", "Orbit", "Motion Wallpapers"),
+    w("pebbles", "Pebbles", "Motion Wallpapers"),
+    w("tides", "Tides", "Motion Wallpapers"),
+    w("dunes", "Dunes", "Motion Wallpapers"),
+    w("drift", "Drift", "Motion Wallpapers"),
+    w("houndstooth", "Houndstooth", "Patterns"),
+    w("herringbone", "Herringbone", "Patterns"),
+    w("chevron", "Chevron", "Patterns"),
+    w("tartan", "Tartan", "Patterns"),
+    w("argyle", "Argyle", "Patterns"),
+    w("polka", "Polka", "Patterns"),
+    w("pinstripe", "Pinstripe", "Patterns"),
+    w("hot-dog-stand", "Hot Dog Stand", "Patterns"),
 ];

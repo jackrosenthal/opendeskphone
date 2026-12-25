@@ -118,8 +118,9 @@ message ThemeChoice {
   string id = 1;
   // The name shown.
   string name = 2;
-  // The family it is listed under, e.g., "Gradients".
-  string family = 3;
+  reserved 3;
+  // The category it is listed under, e.g., "Gradients".
+  string category = 4;
 }
 
 message Theme {
@@ -129,7 +130,8 @@ message Theme {
   SettingSource source = 2;
   // The provisioning server fixed the theme; it cannot be changed here.
   bool locked = 3;
-  // Every built-in theme, grouped by family.
+  // Every built-in theme, grouped by category, in the order the phone
+  // lists the categories.
   repeated ThemeChoice choices = 4;
   // The provisioning server's picture is the wallpaper, with its palette,
   // not a built-in theme.

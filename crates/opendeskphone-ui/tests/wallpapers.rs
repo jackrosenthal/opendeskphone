@@ -4,9 +4,10 @@
 //! the idle screen's text against the wallpaper behind it); the colors
 //! with a meaning keep it; an unknown name is the default; a new
 //! wallpaper re-themes every screen at once, apps included; and the
-//! first wallpaper keeps the skin's palette.  The wallpapers that move do
-//! so on the idle screen and in the theme selector, and nowhere else; the
-//! theme selector is on a softkey.
+//! first wallpaper keeps the skin's palette.  The themes are listed in
+//! categories, and those that move are listed together.  The wallpapers
+//! that move do so on the idle screen and in the theme selector, and
+//! nowhere else; the theme selector is on a softkey.
 
 use opendeskphone_hal::{Hal, Screen};
 use opendeskphone_state::*;
@@ -14,7 +15,7 @@ use opendeskphone_state::{DEFAULT_THEME, THEMES, ThemeName};
 use opendeskphone_ui::appview::{AppEvent, AppView, ThemeColor};
 use opendeskphone_ui::gfx::{IRect, Rgb};
 use opendeskphone_ui::skin::Theme;
-use opendeskphone_ui::wallpaper::{self, Family, HEIGHT, Picture, Scheme, WIDTH, Wallpaper};
+use opendeskphone_ui::wallpaper::{self, Category, HEIGHT, Picture, Scheme, WIDTH, Wallpaper};
 use opendeskphone_ui::{Ui, UiConfig};
 
 /// 2026-11-12 18:15:00 UTC: "11:15 AM", "Thu, Nov 12" seven hours west.
@@ -174,10 +175,10 @@ fn at(pixels: &[u32], x: i32, y: i32) -> Rgb {
 fn the_list_is_well_formed() {
     let all = wallpaper::all();
     assert!((30..=45).contains(&all.len()), "{} wallpapers", all.len());
-    // The default theme is the configuration's default; the first in the
-    // list is the picture the firmware first had.
+    // The default theme is the configuration's default, and Harbor is the
+    // picture the firmware first had.
     assert_eq!(wallpaper::default().id, DEFAULT_THEME);
-    assert_eq!(wallpaper::first().id, all[0].id);
+    assert_eq!(wallpaper::first().id, "harbor");
     for (i, w) in all.iter().enumerate() {
         assert!(
             !w.id.is_empty() && w.id.bytes().all(|c| c.is_ascii_lowercase() || c == b'-'),
@@ -199,18 +200,101 @@ fn the_list_is_well_formed() {
         .map(|w| ThemeName {
             id: w.id,
             name: w.name,
-            family: w.family.name(),
+            category: w.category.name(),
         })
         .collect();
     assert_eq!(names, THEMES);
-    // Grouped by family, in the families' order, none empty.
+    // Grouped by category, in the categories' order, none empty.
     let order: Vec<usize> = all
         .iter()
-        .map(|w| Family::ALL.iter().position(|f| *f == w.family).unwrap())
+        .map(|w| Category::ALL.iter().position(|c| *c == w.category).unwrap())
         .collect();
     assert!(order.is_sorted(), "{order:?}");
-    for (i, f) in Family::ALL.iter().enumerate() {
-        assert!(order.contains(&i), "no wallpaper in {}", f.name());
+    for (i, c) in Category::ALL.iter().enumerate() {
+        assert!(order.contains(&i), "no wallpaper in {}", c.name());
+    }
+}
+
+/// The categories, in the order they are listed, and the themes in each.
+#[test]
+fn every_theme_is_in_its_category() {
+    let listed: Vec<(&str, Vec<&str>)> = Category::ALL
+        .iter()
+        .map(|c| (c.name(), c.themes().map(|w| w.id).collect()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (
+                "Gradients",
+                vec![
+                    "dusk", "aurora", "deep-sea", "slate", "nebula", "sunrise", "mist"
+                ]
+            ),
+            (
+                "Modern",
+                vec![
+                    "harbor",
+                    "evergreen",
+                    "merlot",
+                    "graphite",
+                    "amethyst",
+                    "ember",
+                    "lagoon",
+                    "slant",
+                    "prism",
+                    "glacier",
+                    "summit",
+                    "pinpoint",
+                    "eclipse",
+                ]
+            ),
+            (
+                "Solid Colors",
+                vec!["black", "charcoal", "navy", "forest", "stone"]
+            ),
+            (
+                "Motion Wallpapers",
+                vec![
+                    "regatta", "bokeh", "fizz", "lanterns", "orbit", "pebbles", "tides", "dunes",
+                    "drift"
+                ]
+            ),
+            (
+                "Patterns",
+                vec![
+                    "houndstooth",
+                    "herringbone",
+                    "chevron",
+                    "tartan",
+                    "argyle",
+                    "polka",
+                    "pinstripe",
+                    "hot-dog-stand"
+                ]
+            ),
+        ]
+    );
+    // Every theme is in one category.
+    assert_eq!(
+        listed.iter().map(|(_, ids)| ids.len()).sum::<usize>(),
+        wallpaper::all().len()
+    );
+}
+
+/// A theme is in Motion Wallpapers exactly when its wallpaper moves, on
+/// the color skin's screen and on the touch skin's.
+#[test]
+fn the_themes_that_move_are_motion_wallpapers() {
+    for w in wallpaper::all() {
+        let motion = w.category == Category::Motion;
+        assert_eq!(w.frame_ms().is_some(), motion, "{}", w.id);
+        assert_eq!(
+            w.frame_ms_sized(D80_W, D80_H).is_some(),
+            motion,
+            "{} on the D80",
+            w.id
+        );
     }
 }
 
@@ -683,10 +767,13 @@ fn a_new_wallpaper_rethemes_at_once() {
     assert_eq!(made.theme_color(ThemeColor::Background), (255, 255, 255));
 }
 
-/// The wallpaper selector, in the Display menu on the color models: it
-/// is the idle screen over the wallpaper the selection is on, in that
-/// wallpaper's palette, with a bubble at the bottom that names it between
-/// two arrows; Left and Right step through the wallpapers; Select saves.
+/// The theme selector, in the Display menu on the color models: it is the
+/// idle screen with a bubble at the bottom that names a category or a
+/// theme between two arrows.  While it names a category, the screen is in
+/// the theme in use; while it names a theme, in that theme.  Left and
+/// Right step through the categories, Select opens one, Left and Right
+/// step through its themes, and Select saves; Back goes back to the
+/// categories, and from them out of the selector.
 #[test]
 fn the_theme_selector_is_the_idle_screen_with_a_bubble() {
     let mut r = Rig::named("harbor");
@@ -695,11 +782,18 @@ fn the_theme_selector_is_the_idle_screen_with_a_bubble() {
     assert_eq!(r.ui.screen_name(), "display");
     r.tap(Key::Digit(5)); // Theme
     assert_eq!(r.ui.screen_name(), "theme");
-    let all = wallpaper::all();
     let skin = Theme::for_model(Model::D65);
+    let harbor = wallpaper::find("harbor").unwrap();
+    let modern: Vec<&'static Wallpaper> = Category::Modern.themes().collect();
     // The bubble: centered under the date, left of the tabs, above the
     // softkeys.
     let bubble = IRect::new(38, 210, 220, 28);
+    let bubble_of = |frame: &[u32]| -> Vec<u32> {
+        (bubble.y..bubble.bottom())
+            .flat_map(|y| (bubble.x..bubble.right()).map(move |x| (x, y)))
+            .map(|(x, y)| at(frame, x, y))
+            .collect()
+    };
     // The frame is the idle screen over wallpaper `w`, pixel for pixel,
     // but for the bubble and the softkeys' labels (Select and Back here).
     let is_idle_with_bubble = |frame: &[u32], w: &'static Wallpaper| {
@@ -793,48 +887,97 @@ fn the_theme_selector_is_the_idle_screen_with_a_bubble() {
     };
     assert_eq!(
         at(&idle_frame("harbor"), 400, 200),
-        at(&all[0].render(), 400, 200)
+        at(&harbor.render(), 400, 200)
     );
-    is_idle_with_bubble(&r.frame(), &all[0]);
-    // Right: the next wallpaper fills the screen, in its palette, at once.
+    // The categories, on Modern, Harbor's, over Harbor.
+    let modern_named = r.frame();
+    is_idle_with_bubble(&modern_named, harbor);
+    // Right: the next category, over the theme in use still.
     r.tap(Key::Right);
-    is_idle_with_bubble(&r.frame(), &all[1]);
-    assert_ne!(Theme::for_wallpaper(&all[1]).sk_bg, skin.sk_bg);
-    // Left twice: back, and around the end to the last one.
+    let solid_named = r.frame();
+    is_idle_with_bubble(&solid_named, harbor);
+    assert_ne!(bubble_of(&solid_named), bubble_of(&modern_named));
+    // Left: back; five steps go around the ends.
     r.tap(Key::Left);
-    is_idle_with_bubble(&r.frame(), &all[0]);
-    r.tap(Key::Left);
-    is_idle_with_bubble(&r.frame(), all.last().unwrap());
-    r.tap(Key::Right);
+    assert_eq!(r.frame(), modern_named);
+    for _ in 0..5 {
+        r.tap(Key::Left);
+    }
+    assert_eq!(r.frame(), modern_named);
     // Up and Down step too.
     r.tap(Key::Down);
-    r.tap(Key::Down);
-    is_idle_with_bubble(&r.frame(), &all[2]);
+    assert_eq!(r.frame(), solid_named);
     r.tap(Key::Up);
-    is_idle_with_bubble(&r.frame(), &all[1]);
-    // Nothing is saved by looking; Back leaves the wallpaper as it was.
+    assert_eq!(r.frame(), modern_named);
+    // Select lists Modern's themes, on Harbor, the theme in use.
+    r.tap(Key::Select);
+    let harbor_named = r.frame();
+    is_idle_with_bubble(&harbor_named, harbor);
+    assert_ne!(bubble_of(&harbor_named), bubble_of(&modern_named));
+    // Right: the next theme fills the screen, in its palette, at once.
+    r.tap(Key::Right);
+    is_idle_with_bubble(&r.frame(), modern[1]);
+    assert_ne!(Theme::for_wallpaper(modern[1]).sk_bg, skin.sk_bg);
+    // Left twice: back, and around the end to the category's last.
+    r.tap(Key::Left);
+    assert_eq!(r.frame(), harbor_named);
+    r.tap(Key::Left);
+    is_idle_with_bubble(&r.frame(), modern.last().unwrap());
+    // Back: the categories again, on Modern, over the theme in use.
+    r.tap(Key::Soft(4));
+    assert_eq!(r.ui.screen_name(), "theme");
+    assert_eq!(r.frame(), modern_named);
+    // A category without the theme in use lists its themes from its first.
+    r.tap(Key::Right);
+    r.tap(Key::Select);
+    is_idle_with_bubble(&r.frame(), Category::SolidColors.themes().next().unwrap());
+    r.tap(Key::Cancel);
+    assert_eq!(r.frame(), solid_named);
+    // Nothing is saved by looking; Back leaves the theme as it was.
     assert!(r.commands().is_empty());
     r.tap(Key::Soft(4));
     assert_eq!(r.ui.screen_name(), "display");
     assert_eq!(at(&r.frame(), 470, 5), skin.title_bg);
     assert!(r.commands().is_empty());
-    // Select saves the one that is showing.
+    // Select saves the theme that is showing, and leaves.
     r.tap(Key::Digit(5));
+    r.tap(Key::Select);
     r.tap(Key::Right);
     r.tap(Key::Right);
     r.tap(Key::Soft(1));
     assert_eq!(
         r.commands(),
         vec![Command::SetTheme {
-            name: all[2].id.into()
+            name: modern[2].id.into()
         }]
     );
     assert_eq!(r.ui.screen_name(), "display");
-    // No family is named anywhere on the screen: nothing but the idle
-    // screen and the bubble is drawn (checked above, pixel for pixel).
+
+    // The check mark: Harbor's bubble while another theme is in use
+    // differs from the one above only left of the name, where the mark is.
+    let mut other = Rig::named("evergreen");
+    other.show("theme");
+    other.tap(Key::Select);
+    other.tap(Key::Left);
+    let unchecked = other.frame();
+    is_idle_with_bubble(&unchecked, harbor);
+    let differ: Vec<(i32, i32)> = (0..HEIGHT)
+        .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
+        .filter(|(x, y)| at(&unchecked, *x, *y) != at(&harbor_named, *x, *y))
+        .collect();
+    assert!(differ.len() > 20, "{} pixels differ", differ.len());
+    let name_left = bubble.x + bubble.w / 2 - 20;
+    assert!(
+        differ.iter().all(|(x, y)| *x > bubble.x + 20
+            && *x < name_left
+            && *y > bubble.y
+            && *y < bubble.bottom()),
+        "{differ:?}"
+    );
 }
 
-/// A wallpaper the provisioning server fixed can be looked at, not set.
+/// A theme the provisioning server fixed can be looked at, not set: its
+/// categories open, and Select saves nothing.
 #[test]
 fn a_fixed_wallpaper_cannot_be_changed_in_the_menu() {
     let mut r = Rig::new(UiConfig {
@@ -846,10 +989,19 @@ fn a_fixed_wallpaper_cannot_be_changed_in_the_menu() {
     r.tap(Key::Digit(3));
     r.tap(Key::Digit(5));
     assert_eq!(r.ui.screen_name(), "theme");
+    let categories = r.frame();
+    r.tap(Key::Right);
+    r.tap(Key::Soft(1));
+    let themes = r.frame();
+    assert_ne!(themes, categories);
     r.tap(Key::Right);
     r.tap(Key::Soft(1));
     r.tap(Key::Select);
     assert_eq!(r.ui.screen_name(), "theme");
+    assert!(r.commands().is_empty());
+    r.tap(Key::Cancel);
+    r.tap(Key::Cancel);
+    assert_eq!(r.ui.screen_name(), "display");
     assert!(r.commands().is_empty());
 }
 
@@ -1258,11 +1410,16 @@ fn the_wallpaper_moves_on_the_idle_screen_only() {
     assert_eq!(r.ui.screen_name(), "theme");
     assert_eq!(spot(&r.frame()), spot(&tides.render_at(15_000)));
     assert!(r.ui.motion_deadline().is_some());
-    // The selection on a theme that does not move (Glacier, before
-    // Tides): nothing is due.  Back on Tides, a frame is.
+    // The selection on a category of themes that do not move (Solid
+    // Colors, before Motion Wallpapers): the screen still shows Tides, the
+    // theme in use.  On a theme that does not move (Black, the category's
+    // first), nothing is due.  Back among the categories, a frame is.
     r.tap(Key::Left);
+    assert!(r.ui.motion_deadline().is_some());
+    assert_eq!(spot(&r.frame()), spot(&tides.render_at(15_000)));
+    r.tap(Key::Select);
     assert_eq!(r.ui.motion_deadline(), None);
-    r.tap(Key::Right);
+    r.tap(Key::Cancel);
     assert!(r.ui.motion_deadline().is_some());
     r.show("idle");
     assert!(r.ui.motion_deadline().is_some());
@@ -1435,10 +1592,12 @@ fn the_theme_softkey() {
     r.tap(Key::Soft(4));
     r.tap(Key::Soft(2));
     assert_eq!(r.ui.screen_name(), "theme");
-    // The selector, on the theme in use: Right and Select choose the
-    // next one, and Back and Select both lead back to the idle screen.
+    // The selector, on the category of the theme in use: Select lists its
+    // themes, on the theme in use, and Right and Select choose the next
+    // one and lead back to the idle screen.
     let all = wallpaper::all();
     let dusk = all.iter().position(|w| w.id == "dusk").unwrap();
+    r.tap(Key::Select);
     r.tap(Key::Right);
     r.tap(Key::Select);
     assert_eq!(

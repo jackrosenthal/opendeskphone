@@ -10,7 +10,7 @@
 //! Each wallpaper comes with a palette for the whole system
 //! ([`Wallpaper::palette`]): while it is selected, every screen of the
 //! color skin is drawn in its colors.  The palette is derived from two
-//! colors by one rule ([`Scheme`]); the first wallpaper's is the skin's
+//! colors by one rule ([`Scheme`]); Harbor's is the skin's
 //! own.  The two together are what the phone calls a theme: the user
 //! chooses a theme, and this module has its picture and its colors.
 //!
@@ -154,36 +154,40 @@ impl Fit {
     }
 }
 
-/// The groups the wallpapers are listed in.
+/// The groups the themes are listed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Family {
-    Facets,
+pub enum Category {
     Gradients,
-    Bubbles,
     Modern,
-    Classic,
-    Solids,
+    SolidColors,
+    /// Every theme whose wallpaper moves on the idle screen is here, and no
+    /// other theme is.
+    Motion,
+    Patterns,
 }
 
-impl Family {
-    pub const ALL: [Family; 6] = [
-        Family::Facets,
-        Family::Gradients,
-        Family::Bubbles,
-        Family::Modern,
-        Family::Classic,
-        Family::Solids,
+impl Category {
+    pub const ALL: [Category; 5] = [
+        Category::Gradients,
+        Category::Modern,
+        Category::SolidColors,
+        Category::Motion,
+        Category::Patterns,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
-            Family::Facets => "Facets",
-            Family::Gradients => "Gradients",
-            Family::Bubbles => "Bubbles",
-            Family::Modern => "Modern",
-            Family::Classic => "Classic",
-            Family::Solids => "Solids",
+            Category::Gradients => "Gradients",
+            Category::Modern => "Modern",
+            Category::SolidColors => "Solid Colors",
+            Category::Motion => "Motion Wallpapers",
+            Category::Patterns => "Patterns",
         }
+    }
+
+    /// The themes in this category, in the order they are listed.
+    pub fn themes(self) -> impl Iterator<Item = &'static Wallpaper> {
+        ALL.iter().filter(move |w| w.category == self)
     }
 }
 
@@ -305,7 +309,7 @@ pub struct Wallpaper {
     pub id: &'static str,
     /// The name shown.
     pub name: &'static str,
-    pub family: Family,
+    pub category: Category,
     /// Where its palette comes from.
     pub scheme: Scheme,
     /// Roles set by hand where the rule's color is not the best one.
@@ -743,7 +747,7 @@ pub fn with_fitted<R>(backdrop: Backdrop, w: i32, h: i32, f: impl FnOnce(&[u32])
     f(&kept.as_ref().expect("just set").3)
 }
 
-/// Every wallpaper, grouped by family in the order of [`Family::ALL`].
+/// Every wallpaper, grouped by category in the order of [`Category::ALL`].
 pub fn all() -> &'static [Wallpaper] {
     &ALL
 }
@@ -755,10 +759,10 @@ pub fn default() -> &'static Wallpaper {
     DEFAULT.get_or_init(|| find(opendeskphone_state::DEFAULT_THEME).unwrap_or(&ALL[0]))
 }
 
-/// The first wallpaper this firmware had, whose palette is the color
-/// skin's own: the start-up screen's artwork is drawn for it.
+/// The first wallpaper this firmware had (Harbor), whose palette is the
+/// color skin's own: the start-up screen's artwork is drawn for it.
 pub fn first() -> &'static Wallpaper {
-    &ALL[0]
+    find("harbor").unwrap_or(&ALL[0])
 }
 
 /// The wallpaper with configuration name `id` (case does not matter).

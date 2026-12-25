@@ -8,6 +8,7 @@ use opendeskphone_state::*;
 use opendeskphone_ui::gfx::IRect;
 use opendeskphone_ui::osk::Cap;
 use opendeskphone_ui::skin::Theme;
+use opendeskphone_ui::wallpaper::{Category, Wallpaper};
 use opendeskphone_ui::{Hit, Ui, UiConfig};
 use std::net::Ipv4Addr;
 
@@ -549,9 +550,44 @@ fn a_level_is_set_with_its_buttons_and_slider() {
     assert_eq!(r.screen(), "sounds");
 }
 
+/// The rows of the theme selector's sheet, drawn in the palette of theme
+/// `w`, that have a check mark at their left.
+fn checked(r: &Rig, w: &'static Wallpaper) -> Vec<u32> {
+    let th = th().in_wallpaper(w);
+    let mark = |at: IRect| {
+        (at.x..at.x + th.back_w)
+            .any(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(x, y) == th.accent))
+    };
+    r.rows()
+        .into_iter()
+        .filter(|i| mark(r.region(row(*i))))
+        .collect()
+}
+
+/// The rows of the theme selector's sheet, drawn in the palette of theme
+/// `w`, that have a value in the right half.
+fn valued(r: &Rig, w: &'static Wallpaper) -> Vec<u32> {
+    let th = th().in_wallpaper(w);
+    let value = |at: IRect| {
+        (at.x + at.w / 2..at.right())
+            .any(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(x, y) == th.secondary))
+    };
+    r.rows()
+        .into_iter()
+        .filter(|i| value(r.region(row(*i))))
+        .collect()
+}
+
+/// The theme selector: the idle screen over a sheet of rows, first the
+/// categories, the theme in use named on its category's row, and then a
+/// category's themes, the theme in use with a check mark.  A tap on a
+/// category lists its themes, and a tap on a theme makes it the theme
+/// and shows it.  The back button goes back to the categories, and from
+/// them out of the selector.
 #[test]
 fn a_theme_is_chosen_and_shown_by_a_tap() {
     let mut r = Rig::new();
+    let tides = opendeskphone_ui::wallpaper::default();
     r.show("menu");
     r.tap(row(MENU_SETTINGS));
     r.tap(row(SETTINGS_DISPLAY));
@@ -570,30 +606,145 @@ fn a_theme_is_chosen_and_shown_by_a_tap() {
             .hit_at(line.x + line.w / 2, line.y + line.h / 2),
         Some(Hit::Nothing)
     );
-    // The theme in use is the second row shown: the first is another.
-    let shown = r.rows();
-    let other = shown[0];
+    // The categories, scrolled to their end to show Motion Wallpapers
+    // (Tides's) after the one before it, and with the name of Tides.
+    let motion = Category::ALL
+        .iter()
+        .position(|c| *c == Category::Motion)
+        .unwrap() as u32;
+    let patterns = Category::ALL
+        .iter()
+        .position(|c| *c == Category::Patterns)
+        .unwrap() as u32;
+    assert_eq!(r.rows(), [1, 2, 3, 4]);
+    assert_eq!(valued(&r, tides), [motion]);
+    assert!(checked(&r, tides).is_empty());
+    // A tap on Motion Wallpapers lists its themes, Tides second and
+    // checked.  Nothing is saved, and the screen is in Tides still.
     let title = r.region(Hit::Key(Key::Cancel));
-    let before = r.ui.canvas().pixel(title.right() + 4, title.y + 4);
-    r.tap(row(other));
+    let in_tides = r.ui.canvas().pixel(title.right() + 4, title.y + 4);
+    r.tap(row(motion));
     assert_eq!(r.screen(), "theme");
-    let after = r.ui.canvas().pixel(title.right() + 4, title.y + 4);
+    all_large(&r);
+    let themes: Vec<&'static Wallpaper> = Category::Motion.themes().collect();
+    let shown = r.rows();
+    assert_eq!(themes[shown[1] as usize].id, "tides");
+    assert_eq!(checked(&r, tides), [shown[1]]);
+    assert!(taken(&r.config).is_empty());
+    assert_eq!(
+        r.ui.canvas().pixel(title.right() + 4, title.y + 4),
+        in_tides
+    );
+    // A tap on another theme shows it (the sheet's title bar is in its
+    // palette) and saves it, and the check mark moves to it.
+    let other = themes[shown[0] as usize];
+    r.tap(row(shown[0]));
+    assert_eq!(r.screen(), "theme");
+    let in_other = r.ui.canvas().pixel(title.right() + 4, title.y + 4);
     assert_ne!(
-        before, after,
+        in_tides, in_other,
         "the sheet's title bar is not in the theme touched"
     );
-    let id = opendeskphone_ui::wallpaper::all()[other as usize].id;
     assert_eq!(
         taken(&r.config),
-        vec![Command::SetTheme { name: id.into() }]
+        vec![Command::SetTheme {
+            name: other.id.into()
+        }]
     );
+    assert_eq!(checked(&r, other), [shown[0]]);
+    // Back: the categories, in the theme just chosen, which is named on
+    // its category's row.
+    r.tap(Hit::Key(Key::Cancel));
+    assert_eq!(r.screen(), "theme");
+    assert_eq!(valued(&r, other), [motion]);
+    assert_eq!(
+        r.ui.canvas().pixel(title.right() + 4, title.y + 4),
+        in_other
+    );
+    // A category without the theme in use: its themes from its first, none
+    // checked, and the screen in the theme in use.
+    r.tap(row(patterns));
+    assert_eq!(r.rows()[0], 0);
+    assert!(checked(&r, other).is_empty());
+    assert_eq!(
+        r.ui.canvas().pixel(title.right() + 4, title.y + 4),
+        in_other
+    );
+    // Back twice leaves the selector, and saves nothing.
+    r.tap(Hit::Key(Key::Cancel));
     r.tap(Hit::Key(Key::Cancel));
     assert_eq!(r.screen(), "display");
     assert!(taken(&r.config).is_empty());
 }
 
+/// The finger goes down by 40 pixels from the middle of the second row of
+/// the theme selector's sheet, and the screen is drawn after each
+/// movement: the rows follow it by the pixel, only they are drawn again,
+/// nothing is chosen, and the rows `marked` finds keep their marks.
+/// Drawn in part, the screen is as it is when drawn whole.
+fn a_finger_moves_the_sheet(r: &mut Rig, marked: &dyn Fn(&Rig) -> Vec<u32>, what: &str) {
+    let shown = r.rows();
+    let before: Vec<IRect> = shown.iter().map(|i| r.region(row(*i))).collect();
+    let marks = marked(r);
+    assert_eq!(marks.len(), 1, "{what}");
+    // The first movement draws the screen whole, because the row no
+    // longer looks pressed.
+    let (x, y) = (
+        before[1].x as u16 + before[1].w as u16 / 2,
+        before[1].y as u16 + before[1].h as u16 / 2,
+    );
+    for (phase, y) in [(TouchPhase::Down, y), (TouchPhase::Move, y + 20)] {
+        r.sim.touch(phase, x, y);
+        r.ui.pump();
+    }
+    let parts = r.ui.parts_drawn();
+    r.sim.touch(TouchPhase::Move, x, y + 40);
+    r.ui.pump();
+    assert_eq!(
+        r.ui.parts_drawn(),
+        parts + 1,
+        "{what}: only the sheet's rows are drawn again"
+    );
+    let part = r.ui.canvas().pixels().to_vec();
+    r.sim.touch(TouchPhase::Up, x, y + 40);
+    r.ui.pump();
+    // Every row is 40 pixels lower, the last is cut off at the bottom of
+    // the rows, and 40 pixels of the row before the first show above it.
+    let (first, last) = (before[0], before[before.len() - 1]);
+    assert_eq!(
+        r.region(row(shown[0] - 1)),
+        IRect { h: 40, ..first },
+        "{what}"
+    );
+    for (i, at) in shown.iter().zip(&before).take(shown.len() - 1) {
+        assert_eq!(
+            r.region(row(*i)),
+            IRect {
+                y: at.y + 40,
+                ..*at
+            },
+            "{what}"
+        );
+    }
+    assert_eq!(
+        r.region(row(shown[shown.len() - 1])),
+        IRect {
+            y: last.y + 40,
+            h: last.h - 40,
+            ..last
+        },
+        "{what}"
+    );
+    assert!(taken(&r.config).is_empty(), "{what}");
+    assert_eq!(marked(r), marks, "{what}");
+    r.ui.handle().wake();
+    r.ui.pump();
+    assert!(r.ui.canvas().pixels() == &part[..], "{what}");
+}
+
 #[test]
 fn a_finger_moves_the_themes_by_the_pixel_and_chooses_none() {
+    let tides = opendeskphone_ui::wallpaper::default();
     // The test runs over a still wallpaper, and over one in motion.
     for moving in [false, true] {
         let mut r = Rig::new();
@@ -606,78 +757,23 @@ fn a_finger_moves_the_themes_by_the_pixel_and_chooses_none() {
         r.tap(row(4));
         assert_eq!(r.screen(), "theme");
         assert_eq!(r.ui.motion_deadline().is_some(), moving);
-        // This finds the rows with the check mark at their left.
-        let checked = |r: &Rig| -> Vec<u32> {
-            let th = shown_th();
-            let mark = |at: IRect| {
-                (at.x..at.x + th.back_w)
-                    .any(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(x, y) == th.accent))
-            };
-            r.rows()
-                .into_iter()
-                .filter(|i| mark(r.region(row(*i))))
-                .collect()
-        };
-        let shown = r.rows();
-        let before: Vec<IRect> = shown.iter().map(|i| r.region(row(*i))).collect();
-        let mark = checked(&r);
-        assert_eq!(mark, [shown[1]]);
-        // The finger goes up by 40 pixels from the middle of the second row,
-        // and the screen is drawn after each movement.  The first movement
-        // draws it whole, because the row no longer looks pressed.
-        let (x, y) = (
-            before[1].x as u16 + before[1].w as u16 / 2,
-            before[1].y as u16 + before[1].h as u16 / 2,
+        // The categories, with Tides named on its category's row.
+        a_finger_moves_the_sheet(
+            &mut r,
+            &|r| valued(r, tides),
+            &format!("categories, moving: {moving}"),
         );
-        for (phase, y) in [(TouchPhase::Down, y), (TouchPhase::Move, y - 20)] {
-            r.sim.touch(phase, x, y);
-            r.ui.pump();
-        }
-        let parts = r.ui.parts_drawn();
-        r.sim.touch(TouchPhase::Move, x, y - 40);
-        r.ui.pump();
-        assert_eq!(
-            r.ui.parts_drawn(),
-            parts + 1,
-            "only the sheet's rows are drawn again"
+        // Motion Wallpapers' themes, with Tides checked.
+        let motion = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Motion)
+            .unwrap() as u32;
+        r.tap(row(motion));
+        a_finger_moves_the_sheet(
+            &mut r,
+            &|r| checked(r, tides),
+            &format!("themes, moving: {moving}"),
         );
-        let part = r.ui.canvas().pixels().to_vec();
-        r.sim.touch(TouchPhase::Up, x, y - 40);
-        r.ui.pump();
-        // Every row is 40 pixels higher, the first is cut off at the top of
-        // the rows, and 40 pixels of the next row show under the last.
-        assert_eq!(
-            r.region(row(shown[0])),
-            IRect {
-                h: before[0].h - 40,
-                ..before[0]
-            }
-        );
-        for (i, at) in shown.iter().zip(&before).skip(1) {
-            assert_eq!(
-                r.region(row(*i)),
-                IRect {
-                    y: at.y - 40,
-                    ..*at
-                }
-            );
-        }
-        let last = before[before.len() - 1];
-        assert_eq!(
-            r.region(row(shown[shown.len() - 1] + 1)),
-            IRect {
-                y: last.bottom() - 40,
-                h: 40,
-                ..last
-            }
-        );
-        // Nothing was chosen, and the check mark moved with its row.
-        assert!(taken(&r.config).is_empty());
-        assert_eq!(checked(&r), mark);
-        // Drawn in part, the screen is as it is when drawn whole.
-        r.ui.handle().wake();
-        r.ui.pump();
-        assert!(r.ui.canvas().pixels() == &part[..], "moving: {moving}");
     }
 }
 

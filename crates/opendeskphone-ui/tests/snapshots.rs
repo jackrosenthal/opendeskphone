@@ -642,6 +642,13 @@ fn all_screens(model: Model) {
     r.tap(Key::Digit(if r.model.touchscreen() { 5 } else { 4 }));
     assert_eq!(r.ui.screen_name(), "confirm");
     r.shot("29-confirm");
+    // The theme selector: the categories, and the themes of one.
+    if r.model.is_color() {
+        r.show("theme");
+        r.shot("30-theme-categories");
+        r.tap(Key::Select);
+        r.shot("30b-theme-category");
+    }
     r.show("idle");
 
     // Notices and update.
@@ -1691,7 +1698,11 @@ fn d80_touch() {
     touch(&mut r, Hit::Key(Key::Cancel));
     touch(&mut r, row(4));
     assert_eq!(r.ui.screen_name(), "theme");
+    // The categories, and then Motion Wallpapers, the category of the
+    // theme in use.
     r.shot("t24-theme");
+    touch(&mut r, row(3));
+    r.shot("t24b-theme-category");
     // The sheet shows the theme in use, second, after the one before it.
     let first = r.ui.canvas().hits().iter().find_map(|(_, h)| {
         if let Hit::Row { row, .. } = h {
@@ -1702,6 +1713,7 @@ fn d80_touch() {
     });
     touch(&mut r, row(first.unwrap()));
     r.shot("t25-theme-preview");
+    touch(&mut r, Hit::Key(Key::Cancel));
     touch(&mut r, Hit::Key(Key::Cancel));
     touch(&mut r, Hit::Key(Key::Cancel));
     touch(&mut r, row(3));

@@ -436,7 +436,7 @@ function ThemeSelect() {
   if (skin !== Skin.COLOR) return null;
   const theme = saved ?? loaded.data?.theme;
   const choices = theme?.choices ?? [];
-  const families = [...new Set(choices.map((c) => c.family))];
+  const categories = [...new Set(choices.map((c) => c.category))];
   const dpma = viaDpma(theme);
   return (
     <Dpma on={dpma}>
@@ -451,10 +451,10 @@ function ThemeSelect() {
           onChange={(e) => e.target.value && set.mutate({ id: e.target.value })}
         >
           {theme?.picture && <option value="">Provisioned picture</option>}
-          {families.map((family) => (
-            <optgroup key={family} label={family}>
+          {categories.map((category) => (
+            <optgroup key={category} label={category}>
               {choices
-                .filter((c) => c.family === family)
+                .filter((c) => c.category === category)
                 .map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
