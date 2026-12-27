@@ -102,14 +102,18 @@
 #   stub-t5x               the code in front of the zImage (boot/t5x-stub): its
 #                          ELF image and t5x-stub.bin
 #   boot0-t5x              the loader for the place of stock's U-Boot
-#                          (boot/t5x-boot0), which no ROM has: its ELF image
-#                          and t5x-boot0.img
+#                          (boot/t5x-boot0), which the ROM carries for stock
+#                          96.86.0.20 and later: its ELF image and
+#                          t5x-boot0.img
 #   odp-t5x-install        the program in the ROM that installs the ROM from
 #                          stock firmware (ARMv7, static)
+#   odp-t5x-migrate        the program in the ROM that moves a phone on stock
+#                          96.86.0.20 and later to the loader, which only the
+#                          installer runs (ARMv7, static)
 #   rootfs-tree-t5x        the root file system as a directory
 #   rootfs-t5x             the SquashFS image of it, for a bank's `odp`
-#   rom-t5x                the .rom for every model, which stock firmware and
-#                          Open Desk Phone install
+#   rom-t5x                the .rom for every model, which stock firmware,
+#                          the installer, and Open Desk Phone install
 #
 # The Grandstream ATAs:
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
@@ -406,6 +410,7 @@ let
       odp-edge-b-migrate
       odp-vvx-migrate
       odp-t5x-install
+      odp-t5x-migrate
       opendeskphone-recovery
       opendeskphone-image
       version
@@ -414,6 +419,7 @@ let
     edgeBLoader = boot.boot0-edge-b;
     edgeBRecovery = boot.recovery-edge-b;
     t5xStub = boot.stub-t5x;
+    t5xLoader = boot.boot0-t5x;
     vvxLoaders = lib.mapAttrs (model: _: boot."boot0-${model}") image.vvx.models;
     vvxRecoveries = lib.mapAttrs (model: _: boot."recovery-${model}") image.vvx.models;
     recoveryUserland = {
@@ -508,6 +514,7 @@ in
       odp-vvx-ramboot
       odp-t5x-early
       odp-t5x-install
+      odp-t5x-migrate
       ;
     asterisk-modules = asterisk.modules;
     vinetic-dsp = vineticDsp;

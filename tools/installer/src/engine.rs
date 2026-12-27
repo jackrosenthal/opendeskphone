@@ -152,7 +152,7 @@ impl Engine {
 
     /// What the user should know before installing on `device`.
     pub fn install_notice(&self, device: &Device) -> Option<&'static str> {
-        self.family(device).ok()?.install_notice()
+        self.family(device).ok()?.install_notice(device)
     }
 
     /// Fetches the device's image and installs it; returns what the device

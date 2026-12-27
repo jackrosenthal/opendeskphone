@@ -47,11 +47,18 @@ fn odp(version: u32) -> Odp {
 
 impl Odp {
     fn rom(&self) -> Rom {
-        self.rom_with_second(None)
+        self.rom_with(None, false)
     }
 
     /// The file with a second image like `entry`, the last image.
     fn rom_with_second(&self, entry: Option<&str>) -> Rom {
+        self.rom_with(entry, false)
+    }
+
+    /// The file with a second image like `entry`, the last image, and with
+    /// the loader and the migration program that the installer's migration
+    /// takes from a release's file.
+    fn rom_with(&self, entry: Option<&str>, carried: bool) -> Rom {
         let part = |board: &str, stub| {
             opendeskphone_ota::Target::from(KernelPart {
                 board: board.into(),
@@ -65,13 +72,27 @@ impl Odp {
         };
         let trees = [bytes(4000, 7), bytes(4100, 8)];
         let stub = bytes(512, 9);
-        let mut images = vec![
+        let (loader, program) = (bytes(2000, 11), bytes(3000, 12));
+        let mut images: Vec<(&str, _, _)> = vec![];
+        if carried {
+            images.push((
+                "t5x-boot0.img",
+                opendeskphone_ota::proto::Loader::default().into(),
+                &loader,
+            ));
+            images.push((
+                "odp-t5x-migrate",
+                opendeskphone_ota::proto::MigrationProgram::default().into(),
+                &program,
+            ));
+        }
+        images.extend([
             ("stub", part("", true), &stub),
             ("kernel", part("", false), &self.kernel),
             ("dtb-t57w", part("t57w", false), &trees[0]),
             ("dtb-t54w", part("t54w", false), &trees[1]),
             ("rootfs", root.into(), &self.rootfs),
-        ];
+        ]);
         if let Some(i) = images.iter().position(|(e, ..)| Some(*e) == entry) {
             let (_, target, data) = images[i].clone();
             images.push(("second", target, data));
@@ -259,6 +280,37 @@ fn a_second_image_of_a_kind_is_refused() {
         let e = install(&mut nand, Bank::One, &file).unwrap_err();
         assert!(matches!(e, UpdateError::Image(_)), "{entry}: {e}");
         assert!(nand.take_ops().is_empty());
+    }
+}
+
+/// The loader and the migration program that a `.rom` carries for the
+/// installer's migration: an installation checks both against the manifest,
+/// writes neither, and refuses a damaged one before the first write.
+#[test]
+fn an_install_leaves_out_the_loader_and_the_migration_program() {
+    let file = odp(2).rom_with(None, true).encode().unwrap();
+    let mut nand = phone(Bank::One, SMALL);
+    install(&mut nand, Bank::One, &file).unwrap();
+    assert_writes(&nand, Bank::One);
+    assert!(odp(2).is_in(&nand, Bank::Two));
+
+    for name in ["t5x-boot0.img", "odp-t5x-migrate"] {
+        let rom = odp(2).rom_with(None, true);
+        let i = rom
+            .blocks
+            .iter()
+            .position(|b| b.header.name.is(name))
+            .unwrap();
+        let at: usize = rom.blocks[..i]
+            .iter()
+            .map(|b| b.header.total as usize)
+            .sum();
+        let mut bad = file.clone();
+        bad[HEADER_LEN + at + 0x80 + 100] ^= 0x10;
+        let mut nand = phone(Bank::One, SMALL);
+        let e = install(&mut nand, Bank::One, &bad).unwrap_err();
+        assert!(matches!(e, UpdateError::Image(_)), "{name}: {e}");
+        assert!(nand.take_ops().is_empty(), "{name}");
     }
 }
 

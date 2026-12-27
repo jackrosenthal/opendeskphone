@@ -32,6 +32,7 @@ mod odp;
 mod recovery;
 mod release;
 mod serve;
+mod t5x_migrate;
 mod tui;
 mod vvx;
 mod vvx_install;

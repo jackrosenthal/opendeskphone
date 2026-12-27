@@ -32,7 +32,7 @@ Open Desk Phone is an independent project and is not affiliated with or endorsed
 
 The installer, [`odp-installer`](installer.md), finds the devices on your network and installs Open Desk Phone on the ones you select.  Download the installer for your computer from the [releases page](https://github.com/jackrosenthal/opendeskphone/releases), and run it on a computer on the devices' network.
 
-The D series, the T5x series, and the ATAs also install Open Desk Phone as a firmware update from stock firmware.  The Edge B and VVX series install only with the installer.
+The D series, the T5x series on stock 96.84 thru 96.86.0.5, and the ATAs also install Open Desk Phone as a firmware update from stock firmware.  The Edge B and VVX series, and the T5x series on stock 96.86.0.20 and later, install only with the installer.
 
 ## D series installation
 
@@ -78,15 +78,14 @@ One file, `<version>_T5X_firmware.rom`, installs Open Desk Phone on every model 
 
 ### Stock versions
 
-Check the firmware version in the stock web interface before you install, and don't update the stock firmware first:
+Check the firmware version in the stock web interface before you install:
 
 | Stock version | Installation |
 | --- | --- |
-| 96.84, 96.85.0.5, and 96.86.0.5 | The phone installs Open Desk Phone. |
-| 96.86.0.20 to 96.86.0.81 | The phone accepts the file, but Open Desk Phone does not start. |
-| 96.87 | The phone refuses the file. |
+| 96.84, 96.85.0.5, and 96.86.0.5 | The stock web interface installs the file, and so does the installer. |
+| 96.86.0.20 and later | Only the installer installs, without the phone's password. |
 
-Versions 96.86.0.20 and later bring a new boot loader, which starts only systems that Yealink signed.  A downgrade of the firmware keeps the new boot loader, so Open Desk Phone does not start on a phone that ever ran 96.86.0.20 or later.
+Versions 96.86.0.20 and later bring a new boot loader, which starts only systems that Yealink signed, and from 96.87 on, the phone refuses the file in its web interface as well.  The installer therefore puts Open Desk Phone's boot loader in front of Yealink's, which stays: a downgrade of the stock firmware keeps Yealink's new boot loader, so a phone that ever ran 96.86.0.20 or later needs the installer.
 
 On some models, the version starts with another number, e.g., 95.84.0.95 on a T53W.  Compare the numbers after the first.
 
@@ -103,21 +102,27 @@ The phone restarts into Open Desk Phone.  Stock firmware stays on the phone unti
 
 After the installation, the web interface's default password is `789`.  The phone keeps no settings from stock firmware.
 
+### Installer
+
+On stock 96.86.0.20 and later, the installer starts the installation through the phone's auto provisioning, which is on by default.  The installer backs up Yealink's boot loader to the computer, in `opendeskphone-installer/backups` in the user's data directory, and puts Open Desk Phone's boot loader in front of Yealink's.  The phone then restarts into Open Desk Phone, and returns to stock firmware if Open Desk Phone does not come up within five minutes: run the installer again in that case.  The installer needs no password on these versions.  See [Installer](installer.md).
+
 ### Return to stock firmware
 
-Upload Yealink's `.rom` file for the model on the **System** page of the web interface, and confirm the install.
+Upload Yealink's `.rom` file for the model on the **System** page of the web interface, and confirm the install.  The installer's boot loader stays and starts the stock firmware.
 
-If you want to install Open Desk Phone again later, keep the stock firmware on one of the versions that [install Open Desk Phone](#stock-versions).
+If you want to install Open Desk Phone again from the stock web interface later, keep the stock firmware on one of the versions whose web interface [installs the file](#stock-versions).  The installer installs on every version.
 
 ### Recovery
 
 When the phone starts neither Open Desk Phone nor stock firmware, the boot loader can install stock firmware from a TFTP server.  The recovery erases the phone's settings.
 
-1. Get the recovery files for the model from your Yealink reseller: `<name>.bin`, `<name>.rfs`, and `<name>.rom`.  `<name>` is `T53`, `T53W`, `T54W` (also for the T54), or `T57W` (also for the T57).  For `<name>.rom`, use a stock version that [installs Open Desk Phone](#stock-versions), since a newer file replaces the boot loader.
+1. Get the recovery files for the model from your Yealink reseller: `<name>.bin`, `<name>.rfs`, and `<name>.rom`.  `<name>` is `T53`, `T53W`, `T54W` (also for the T54), or `T57W` (also for the T57).  For `<name>.rom`, use a stock version whose web interface [installs Open Desk Phone](#stock-versions), since a newer file replaces the boot loader.
 2. Connect a computer to the phone's network, give the computer the address `192.168.0.23` with the netmask `255.255.0.0`, and serve the files with a TFTP server.
 3. Unplug the phone's power.  Hold the speakerphone key while you plug the power back in, until a menu appears.
 4. Select **TFTP**, and press OK to accept the addresses.  The phone takes the address `192.168.0.100`.
 5. Keep the TFTP server running until stock firmware has started.
+
+On a phone that the installer installed on stock 96.86.0.20 or later, Open Desk Phone's boot loader takes the speakerphone key instead of the menu, and installs a `.rom` file for the phone's model, Open Desk Phone's or Yealink's.  Rename the file to `<model>.rom`, e.g., `T54W.rom`, serve it from the same TFTP server, and hold the speakerphone key until the key stays lit, about 3 seconds.  The display shows each step.
 
 ## ATA installation
 

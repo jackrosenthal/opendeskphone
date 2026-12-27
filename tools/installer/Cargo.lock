@@ -498,6 +498,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
+name = "cobs"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd93fd2c1b27acd030440c9dbd9d14c1122aad622374fe05a670b67a4bc034be"
+dependencies = [
+ "heapless",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "colorchoice"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2369,6 +2379,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-t5x-boot"
+version = "3.5.0"
+dependencies = [
+ "aes",
+ "crc",
+ "odp-boot0",
+ "opendeskphone-hal",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "odp-t5x-migrate"
+version = "3.5.0"
+dependencies = [
+ "hex",
+ "odp-t5x-boot",
+ "opendeskphone-ota",
+ "opendeskphone-yealink-image",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "odp-vvx-boot"
 version = "3.5.0"
 dependencies = [
@@ -2431,6 +2463,27 @@ name = "opendeskphone-ctrl"
 version = "3.5.0"
 
 [[package]]
+name = "opendeskphone-espwifi"
+version = "3.5.0"
+dependencies = [
+ "cobs",
+ "crc",
+]
+
+[[package]]
+name = "opendeskphone-hal"
+version = "3.5.0"
+dependencies = [
+ "libc",
+ "log",
+ "opendeskphone-ctrl",
+ "opendeskphone-espwifi",
+ "opendeskphone-state",
+ "portable-atomic",
+ "rustix",
+]
+
+[[package]]
 name = "opendeskphone-ht5xx-image"
 version = "3.5.0"
 dependencies = [
@@ -2473,6 +2526,8 @@ dependencies = [
  "odp-edge-b-boot",
  "odp-edge-b-migrate",
  "odp-smol-image",
+ "odp-t5x-boot",
+ "odp-t5x-migrate",
  "odp-vvx-migrate",
  "opendeskphone-ht5xx-image",
  "opendeskphone-ota",

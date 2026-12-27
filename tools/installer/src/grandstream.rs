@@ -1059,7 +1059,7 @@ impl Family for GrandstreamStock {
         "Grandstream"
     }
 
-    fn install_notice(&self) -> Option<&'static str> {
+    fn install_notice(&self, _device: &Device) -> Option<&'static str> {
         Some("Logging in to a stock Grandstream ATA ends any browser session open on the ATA.")
     }
 

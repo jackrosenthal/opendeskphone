@@ -4243,6 +4243,7 @@ dependencies = [
  "crc",
  "odp-boot0",
  "opendeskphone-hal",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -4270,6 +4271,25 @@ dependencies = [
  "opendeskphone-update",
  "rustix",
  "tempfile",
+]
+
+[[package]]
+name = "odp-t5x-migrate"
+version = "3.5.0"
+dependencies = [
+ "clap",
+ "hex",
+ "libc",
+ "log",
+ "odp-t5x-boot",
+ "odp-t5x-install",
+ "opendeskphone-hal",
+ "opendeskphone-ota",
+ "opendeskphone-state",
+ "opendeskphone-update",
+ "opendeskphone-yealink-image",
+ "sha2 0.11.3",
+ "ureq",
 ]
 
 [[package]]

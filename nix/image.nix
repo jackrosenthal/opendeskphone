@@ -40,7 +40,9 @@
   vvxLoaders, # vvx-boot0, by model
   vvxRecoveries, # vvx-recovery, by model
   odp-t5x-install,
+  odp-t5x-migrate,
   t5xStub, # t5x-stub
+  t5xLoader, # t5x-boot0
   opendeskphone-recovery,
   recoveryUserland, # brush and a coreutils of few applets, for the D80's ramdisks
   d80Firmware,
@@ -712,7 +714,9 @@ let
   # The Yealink T5x series.  The stock boot loader starts the kernel, whose
   # initramfs mounts the root file system from the bank's UBI volume `odp`.
   # The phone assembles the bank's uImage from the ROM's entry stub and
-  # zImage, and the device tree of its model.
+  # zImage, and the device tree of its model.  The ROM also carries the
+  # loader for the place of stock's U-Boot and the migration program, which
+  # only the installer uses, on stock 96.86.0.20 and later.
   t5x = rec {
     # Wi-Fi and Bluetooth firmware from linux-firmware, at the paths there,
     # and its licenses.  odp-t5x-install copies the rest, which may not be
@@ -795,6 +799,8 @@ let
           opendeskphone-image t5x rom \
             --version ${version} \
             --tool ${odp-t5x-install}/bin/odp-t5x-install \
+            --loader ${t5xLoader}/t5x-boot0.img \
+            --migrate ${odp-t5x-migrate}/bin/odp-t5x-migrate \
             --stub ${t5xStub}/t5x-stub.bin \
             --zimage ${kernelT5x}/zImage \
             ${dtbs} \

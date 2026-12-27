@@ -1,6 +1,11 @@
 //! Open Desk Phone's `.rom`: the block `manifest`, then the blocks that the
 //! manifest names, and a `version` block, the program that stock runs, at
 //! any place.  Stock 96.86 streams only a file that starts with `version`.
+//!
+//! The manifest also names two blocks that only `odp-installer`'s migration
+//! from stock 96.86.0.20 and later takes from the file: the boot loader,
+//! which goes in front of stock's U-Boot, and the migration program.  An
+//! installation checks both against the manifest and writes neither.
 
 use std::io::Read;
 
@@ -41,6 +46,11 @@ enum Role<'a> {
     /// The device tree of a board.
     Tree(&'a str),
     Root,
+    /// The loader for the place of stock's U-Boot, which the migration
+    /// writes.
+    Loader,
+    /// The migration program, which the installer runs.
+    Migration,
 }
 
 fn role(image: &Image) -> Result<Role<'_>> {
@@ -49,6 +59,8 @@ fn role(image: &Image) -> Result<Role<'_>> {
         Some(Target::KernelPart(k)) if k.board.is_empty() => Ok(Role::Kernel),
         Some(Target::KernelPart(k)) => Ok(Role::Tree(&k.board)),
         Some(Target::Volume(v)) if v.name == bank::ROOT => Ok(Role::Root),
+        Some(Target::Loader(_)) => Ok(Role::Loader),
+        Some(Target::MigrationProgram(_)) => Ok(Role::Migration),
         _ => Err(bad(format!("{}: not for a T5x phone", image.entry))),
     }
 }
@@ -166,6 +178,8 @@ pub(super) fn read<R: Read>(
             Role::Stub => parts.stub = data.whole()?,
             Role::Tree(b) if b == board => parts.tree = data.whole()?,
             Role::Tree(_) => {}
+            // Checked against the manifest by `finish`, and left out.
+            Role::Loader | Role::Migration => {}
             Role::Root => {
                 if parts.kernel.is_empty() || parts.stub.is_empty() || parts.tree.is_empty() {
                     return Err(bad("the root file system comes before the kernel"));

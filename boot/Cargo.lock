@@ -1114,6 +1114,7 @@ dependencies = [
  "aes",
  "crc",
  "odp-boot0",
+ "sha2",
 ]
 
 [[package]]

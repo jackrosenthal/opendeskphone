@@ -321,9 +321,10 @@ pub trait Family: Send + Sync {
     fn unknown_model(&self) -> &'static str {
         "?"
     }
-    /// What the user should know before installing, e.g., that the login
-    /// ends a browser session.
-    fn install_notice(&self) -> Option<&'static str> {
+    /// What the user should know before installing on `device`, e.g., that
+    /// the login ends a browser session.
+    fn install_notice(&self, device: &Device) -> Option<&'static str> {
+        let _ = device;
         None
     }
     /// Installs the image and waits until the device runs it; returns the

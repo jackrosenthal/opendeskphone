@@ -16,7 +16,7 @@ The installer is a workspace of its own, as `tools/phone-models` is: its depende
 - A device family implements `Family` in `src/family.rs`: the scan's probe, the login check, and the installation.
 - `MODELS` in `src/model.rs` maps each model to its release asset.
 - The installer scans each interface's IPv4 subnet, at most the /22 around the interface's address, and asks each host that answers on TCP port 80 or 443 what it is.
-- The tests run each family against a stand-in for the device's web server: `src/fake.rs` for the Digium phones, `src/mock_phone.rs` for the stock Edge B series, `src/mock_vvx.rs` for the stock VVX series, and `src/grandstream/fake.rs` for the ATAs.
+- The tests run each family against a stand-in for the device's web server: `src/fake.rs` for the Digium phones, `src/mock_phone.rs` for the stock Edge B series, `src/mock_vvx.rs` for the stock VVX series, `src/mock_yealink.rs` for the stock T5x series, and `src/grandstream/fake.rs` for the ATAs.
 
 ## Stock Edge B series
 

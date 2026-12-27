@@ -1,6 +1,9 @@
 //! Yealink T5-series phones that run the stock firmware.  Their web
 //! interface calls a JSON API: any call before the login names the model and
-//! the version, and an upgrade takes a `.rom` file in chunks.
+//! the version, and an upgrade takes a `.rom` file in chunks.  Stock 96.86.0.20
+//! and later refuses a `.rom` that Yealink did not sign; there the installer
+//! starts [`crate::t5x_migrate`]'s migration through the phone's auto
+//! provisioning.
 
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -20,19 +23,28 @@ use crate::family::{
     CredentialCheck, Device, Family, Firmware, Install, Login, Net, PasswordRefused, Progress,
     Target, Unconfirmed, origins,
 };
+use crate::migrate;
 use crate::model::{ImageKind, Model};
 use crate::neighbors::{self, Mac};
 use crate::odp;
+use crate::t5x_migrate;
 
 pub struct YealinkStock {
-    /// How long the phone may stay silent after the upload.  A trial of Open
-    /// Desk Phone that fails returns to stock after 5 minutes, and both
-    /// systems take time to start.
+    /// How long the phone may stay silent after the upload, or after the
+    /// migration's restart.  A trial of Open Desk Phone that fails returns
+    /// to stock after 5 minutes, and both systems take time to start.
     silence: Duration,
     /// Between searches for the phone at another address.
     search: Duration,
     /// Where to search; `None` for the local interfaces' subnets.
     places: Option<Vec<Target>>,
+    /// The UDP port of the phone's auto provisioning, which takes the
+    /// NOTIFY that starts the migration.
+    pnp_port: u16,
+    /// How long the phone may take from the first NOTIFY to the script.
+    start_timeout: Duration,
+    /// Where the backups of each migration go.
+    backups: std::path::PathBuf,
 }
 
 impl Default for YealinkStock {
@@ -41,6 +53,9 @@ impl Default for YealinkStock {
             silence: Duration::from_secs(8 * 60),
             search: Duration::from_secs(30),
             places: None,
+            pnp_port: PNP_PORT,
+            start_timeout: Duration::from_secs(2 * 60),
+            backups: migrate::backups(),
         }
     }
 }
@@ -99,6 +114,9 @@ const CHUNK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// The phone of version 84 installs before it answers the last request.
 const FINISH_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const POLL: Duration = Duration::from_secs(2);
+/// Where stock's `autoServer` listens for the NOTIFY of a provisioning
+/// server.
+const PNP_PORT: u16 = 5059;
 
 #[derive(Debug, Deserialize)]
 struct Answer {
@@ -420,18 +438,16 @@ fn refused(code: &str) -> anyhow::Error {
     anyhow!("the phone refused the image: {why} (code {code})")
 }
 
-/// What keeps Open Desk Phone from running on a phone with the stock
-/// `version`, e.g., 96.84.0.125.  The first number is the model's.
-fn obstacle(version: &str) -> Option<&'static str> {
+/// Whether stock `version`, e.g., 96.86.0.20, refuses a `.rom` that
+/// Yealink did not sign, and has a U-Boot that starts only systems that
+/// Yealink signed.  The first number is the model's.
+fn signs(version: &str) -> bool {
     let mut parts = version.split('.').skip(1).map(|p| p.parse::<u32>().ok());
     let mut next = || parts.next().flatten();
-    match (next()?, next()?, next()?) {
-        (87.., _, _) => Some("this version refuses firmware that Yealink did not sign"),
-        (86, 0, 20..) | (86, 1.., _) => {
-            Some("this version's boot loader starts only Yealink's firmware, so stock stays")
-        }
-        _ => None,
-    }
+    matches!(
+        (next(), next(), next()),
+        (Some(87..), _, _) | (Some(86), Some(0), Some(20..)) | (Some(86), Some(1..), _)
+    )
 }
 
 /// The device that `info` describes, under the keys `phoneName` and
@@ -446,7 +462,7 @@ fn device(target: &Target, base: &str, info: &Value, prefix: &str) -> Option<Dev
         endpoint: base.into(),
         model: model.name.into(),
         firmware: Firmware::Stock,
-        warning: version.as_deref().and_then(obstacle).map(Into::into),
+        warning: None,
         version,
         mac: get("mac")
             .and_then(|m| m.parse::<Mac>().ok())
@@ -490,6 +506,10 @@ impl Family for YealinkStock {
         device: &Device,
         login: &Login,
     ) -> CredentialCheck {
+        // The migration needs no login.
+        if device.version.as_deref().is_some_and(signs) {
+            return CredentialCheck::Unchecked(UNCHANGED.into());
+        }
         let mut web = Web::new(&net.http, &device.endpoint);
         match web.login(login).await {
             Ok(info) => {
@@ -507,7 +527,19 @@ impl Family for YealinkStock {
         }
     }
 
+    fn install_notice(&self, device: &Device) -> Option<&'static str> {
+        (device.firmware == Firmware::Stock && device.version.as_deref().is_some_and(signs))
+            .then_some(
+                "On stock 96.86.0.20 and later, the installer needs no password: it starts the \
+                 installation through the phone's auto provisioning, and puts Open Desk Phone's \
+                 boot loader in front of Yealink's.",
+            )
+    }
+
     async fn install(&self, job: Install<'_>) -> anyhow::Result<String> {
+        if job.device.version.as_deref().is_some_and(signs) {
+            return self.migrate(job).await;
+        }
         let Install {
             net,
             device,
@@ -564,29 +596,214 @@ impl Family for YealinkStock {
             return Err(failed);
         }
         web.restart().await;
-        Err(match &device.warning {
-            Some(warning) => anyhow!("{failed:#}; {warning}"),
-            None => failed,
-        })
+        Err(failed)
+    }
+}
+
+const UNCHANGED: &str = "the installer needs no password on this stock version: it starts the \
+                         installation through the phone's auto provisioning";
+
+impl YealinkStock {
+    /// Installs on a phone whose stock refuses the file, through the
+    /// migration that the phone's auto provisioning starts
+    /// ([`t5x_migrate`]).
+    async fn migrate(&self, job: Install<'_>) -> anyhow::Result<String> {
+        let Install {
+            net,
+            device,
+            image,
+            progress,
+            cancel,
+            force,
+            ..
+        } = job;
+        let version = crate::digium::image_version(device, image, force)?;
+        let carried =
+            odp_t5x_migrate::carried(&image.data).with_context(|| image.file_name.clone())?;
+        let files = t5x_migrate::Files {
+            program: carried.program.into(),
+            loader: carried.loader.into(),
+            rom: image.data.clone(),
+        };
+        let backups = migrate::backup_dir(&self.backups, device);
+        let installed = async {
+            let mut session = t5x_migrate::Session::start(
+                device.address,
+                self.pnp_port,
+                &files,
+                &device.model,
+                force,
+                Some(backups.clone()),
+                self.start_timeout,
+            )
+            .await?;
+            session
+                .run(device.address, self.pnp_port, &progress, &cancel)
+                .await?;
+
+            // The program restarts the phone, and the loader starts Open
+            // Desk Phone from the other bank.
+            let mac = device.mac.as_deref().and_then(|m| m.parse().ok());
+            tokio::select! {
+                r = odp::wait_for(net, &device.endpoint, version, &progress) => r,
+                v = self.moved(net, mac, version, &progress) => Ok::<_, anyhow::Error>(v),
+                e = self.back_to_stock(net, device, version, &progress) => Err(e),
+                () = cancel.cancelled() => bail!("canceled while the phone restarts"),
+            }
+        }
+        .await;
+        if installed.is_err() {
+            // The directory stays once it holds a backup.
+            let _ = tokio::fs::remove_dir(&backups).await;
+        }
+        installed
+    }
+
+    /// The version of the stock firmware at `device`, while its web
+    /// interface answers.
+    async fn stock_at(net: &Net, phone: &Device) -> Option<String> {
+        let target = Target {
+            host: phone.address,
+            port: None,
+            scheme: None,
+        };
+        let request = Web::new(&net.probe, &phone.endpoint)
+            .info()
+            .timeout(net.probe_timeout);
+        let answer = answer_of(request).await.ok()?;
+        device(&target, &phone.endpoint, &answer.error, "").and_then(|d| d.version)
+    }
+
+    /// Waits for the phone to leave its stock firmware, then fails when
+    /// stock answers again: the loader in front of stock's U-Boot hands the
+    /// phone to U-Boot, which starts stock, when Open Desk Phone does not
+    /// come up.  [`Unconfirmed`] when stock stays away.
+    async fn back_to_stock(
+        &self,
+        net: &Net,
+        device: &Device,
+        version: FirmwareVersion,
+        progress: &Progress,
+    ) -> anyhow::Error {
+        let started = Instant::now();
+        let mut answering = true;
+        loop {
+            sleep(POLL).await;
+            if let Some(stock) = Self::stock_at(net, device).await {
+                if !answering {
+                    progress.report(format!("Back, running stock {stock}"), None);
+                    return anyhow!(
+                        "Open Desk Phone did not start: the phone restarted into its stock \
+                         firmware {stock}.  The steps the migration reported are in the \
+                         installer's log, and Yealink's boot loader is backed up in {}",
+                        self.backups.display()
+                    );
+                }
+                if started.elapsed() >= self.start_timeout {
+                    return anyhow!("the phone did not restart after the migration");
+                }
+                continue;
+            }
+            if answering {
+                answering = false;
+                progress.report(format!("Restarting into {}", version.dotted()), None);
+            }
+            if started.elapsed() > self.silence + self.start_timeout {
+                return Unconfirmed(format!(
+                    "the migration ended, but Open Desk Phone was not found within {} minutes; \
+                     the phone may have another address",
+                    self.silence.as_secs() / 60
+                ))
+                .into();
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use buffa::Message as _;
+    use odp_t5x_boot::loader::Header as LoaderHeader;
+    use odp_t5x_migrate::protocol::{CONFIG, LOADER, ROM, Status, Step};
+    use opendeskphone_ota::proto::image::Target as ImageTarget;
+    use opendeskphone_yealink_image::{Block, BlockCipher, Kind, Rom};
+    use rand::distr::{Alphanumeric, SampleString};
+    use sha2::{Digest, Sha256};
 
     use super::*;
     use crate::fake::OpenDeskPhone;
-    use crate::family::Step;
+    use crate::family::Step as Shown;
     use crate::image::Image;
-    use crate::mock_yealink::{CHUNK_SIZE, MAC, Phone, Server};
+    use crate::mock_yealink::{CHUNK_SIZE, MAC, Program, Run};
 
     const VERSION: FirmwareVersion = FirmwareVersion::new(3, 5, 0);
+    /// The migration program, as a `.rom` carries it.
+    const PROGRAM: &[u8] = &[9; 1500];
 
-    fn image() -> Image {
-        let models = ["T53W", "T54W"];
+    fn hex(data: &[u8]) -> String {
+        hex::encode(Sha256::digest(data))
+    }
+
+    /// The loader's image, as `t5x loader` makes it.
+    fn loader() -> Vec<u8> {
+        let body: Vec<u8> = (0..0x1000).map(|i| i as u8).collect();
+        [LoaderHeader::build(&body).as_slice(), &body].concat()
+    }
+
+    fn rom(carried: bool) -> Vec<u8> {
         let rootfs = (0..10 * CHUNK_SIZE).map(|n| (n / 7) as u8).collect();
-        let data = crate::image::tests::rom(&models, VERSION, rootfs);
+        let file = crate::image::tests::rom(&["T53W", "T54W"], VERSION, rootfs);
+        if !carried {
+            return file;
+        }
+        let mut rom = Rom::parse(&file).unwrap();
+        let mut manifest =
+            opendeskphone_ota::decode_manifest(&rom.block_mut("manifest").unwrap().data).unwrap();
+        let mut blocks = Vec::new();
+        for (name, target, data) in [
+            (
+                "t5x-boot0.img",
+                ImageTarget::from(opendeskphone_ota::proto::Loader::default()),
+                loader(),
+            ),
+            (
+                "odp-t5x-migrate",
+                ImageTarget::from(opendeskphone_ota::proto::MigrationProgram::default()),
+                PROGRAM.to_vec(),
+            ),
+        ] {
+            manifest.images.push(opendeskphone_ota::proto::Image {
+                entry: name.into(),
+                size: data.len() as u64,
+                sha256: Sha256::digest(&data).to_vec(),
+                target: Some(target),
+                ..Default::default()
+            });
+            blocks.push(
+                Block::new(
+                    Kind::NAND_RAW,
+                    0xff,
+                    name,
+                    "3.5.0.0",
+                    BlockCipher::None,
+                    data,
+                )
+                .unwrap(),
+            );
+        }
+        rom.block_mut("manifest")
+            .unwrap()
+            .set_data(manifest.encode_to_vec());
+        rom.blocks.splice(2..2, blocks);
+        rom.encode().unwrap()
+    }
+
+    fn image(carried: bool) -> Image {
+        let data = rom(carried);
         Image {
             file_name: "3_5_0_T5X_firmware.rom".into(),
             model: Model::find("T54W").unwrap(),
@@ -598,18 +815,41 @@ mod tests {
     struct Bench {
         family: YealinkStock,
         net: Net,
-        phone: Server,
+        phone: crate::mock_yealink::Server,
         device: Device,
-        steps: Arc<Mutex<Vec<Step>>>,
+        steps: Arc<Mutex<Vec<Shown>>>,
         progress: Progress,
+        scratch: PathBuf,
+    }
+
+    impl Drop for Bench {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.scratch);
+        }
     }
 
     impl Bench {
-        async fn new(phone: Phone) -> Bench {
+        async fn new(phone: crate::mock_yealink::Phone) -> Bench {
+            Bench::with(phone, |family| family).await
+        }
+
+        /// A bench whose family `tune` changes before anything is detected.
+        async fn with(
+            phone: crate::mock_yealink::Phone,
+            tune: impl FnOnce(YealinkStock) -> YealinkStock,
+        ) -> Bench {
             let net = Net::new(Duration::from_millis(800)).unwrap();
-            let phone = Server::start(phone, "3.5.0").await;
+            let phone = crate::mock_yealink::Server::start(phone, "3.5.0").await;
             let target = phone.target();
-            let family = YealinkStock::default();
+            let name = Alphanumeric.sample_string(&mut rand::rng(), 12);
+            let scratch = std::env::temp_dir().join(format!("odp-installer-test-{name}"));
+            std::fs::create_dir_all(&scratch).unwrap();
+            let family = tune(YealinkStock {
+                pnp_port: phone.pnp_port(),
+                start_timeout: Duration::from_secs(4),
+                backups: scratch.join("backups"),
+                ..YealinkStock::default()
+            });
             let device = family
                 .detect(&net, &target, &[target.port.unwrap()])
                 .await
@@ -622,15 +862,18 @@ mod tests {
                 device,
                 steps,
                 progress,
+                scratch,
             }
         }
 
         async fn install(&self, login: Login, cancel: CancellationToken) -> anyhow::Result<String> {
+            let carried = self.device.version.as_deref().is_some_and(signs);
+            let image = image(carried);
             let job = Install {
                 net: &self.net,
                 device: &self.device,
                 login: &login,
-                image: &image(),
+                image: &image,
                 progress: self.progress.clone(),
                 cancel,
                 force: false,
@@ -644,6 +887,83 @@ mod tests {
             let e = self.install(Login::Default, Default::default()).await;
             format!("{:#}", e.unwrap_err())
         }
+
+        /// The backup directories of the migrations so far.
+        fn migrations(&self) -> Vec<PathBuf> {
+            let Ok(entries) = std::fs::read_dir(self.family.backups.join("")) else {
+                return Vec::new();
+            };
+            entries.map(|entry| entry.unwrap().path()).collect()
+        }
+    }
+
+    fn running(step: Step, text: &str) -> String {
+        Status::Running {
+            step,
+            done: None,
+            text: text.into(),
+        }
+        .to_string()
+    }
+
+    /// The migration program on a phone that all goes well for: it checks
+    /// what it fetches, backs the partition `uboot` up, reports its steps,
+    /// and restarts the phone into `odp`.
+    fn program(odp: Arc<OpenDeskPhone>) -> Program {
+        Arc::new(move |run: Run| {
+            let odp = odp.clone();
+            Box::pin(async move {
+                assert_eq!(run.fetched().await.unwrap(), PROGRAM);
+                assert_eq!(
+                    run.arguments().to_vec(),
+                    [
+                        "--installer",
+                        run.installer(),
+                        "--model",
+                        "T54W",
+                        "--sha256",
+                        &hex(PROGRAM)
+                    ]
+                );
+                assert_eq!(run.get(LOADER).await.unwrap(), loader());
+                assert_eq!(
+                    run.backup("backup/mtd1-uboot.bin", b"uboot").await,
+                    (200, hex(b"uboot"))
+                );
+                assert_eq!(
+                    run.backup("backup/mtd1-uboot.oob", b"oob").await,
+                    (200, hex(b"oob"))
+                );
+                for (step, text) in [
+                    (Step::Check, "Checking the phone"),
+                    (Step::Backup, "Backing up the boot loader"),
+                    (Step::Loader, "Installing the boot loader"),
+                    (Step::Firmware, "Installing Open Desk Phone"),
+                ] {
+                    assert_eq!(run.report(&running(step, text)).await, 200);
+                }
+                assert_eq!(run.report("firmware run 500 ").await, 200);
+                assert_eq!(run.get(ROM).await.unwrap(), rom(true));
+                assert_eq!(run.report("restart done").await, 200);
+                run.restart_into(Some(odp));
+                std::future::pending().await
+            })
+        })
+    }
+
+    fn names(steps: &[Shown]) -> Vec<&str> {
+        steps.iter().map(|s| s.stage.as_str()).collect()
+    }
+
+    /// The stages in order, each once, however often it reported progress.
+    fn stages(steps: &[Shown]) -> Vec<&str> {
+        let mut stages: Vec<&str> = Vec::new();
+        for stage in names(steps) {
+            if stages.last() != Some(&stage) {
+                stages.push(stage);
+            }
+        }
+        stages
     }
 
     #[tokio::test]
@@ -654,9 +974,9 @@ mod tests {
             ("96.85.0.5", false),
             ("96.86.0.5", false),
         ] {
-            let bench = Bench::new(Phone {
+            let bench = Bench::new(crate::mock_yealink::Phone {
                 hangs,
-                ..Phone::new(version)
+                ..crate::mock_yealink::Phone::new(version)
             })
             .await;
             assert_eq!(bench.device.model, "T54W");
@@ -665,7 +985,7 @@ mod tests {
 
             let installed = bench.install(Login::Default, Default::default()).await;
             assert_eq!(installed.unwrap(), "3.5.0");
-            assert_eq!(bench.phone.image(), image().data);
+            assert_eq!(bench.phone.image(), image(false).data);
             assert_eq!(bench.phone.restarts(), 0);
             let steps = bench.steps.lock().unwrap();
             assert!(
@@ -673,14 +993,120 @@ mod tests {
                     .iter()
                     .any(|s| s.stage == "Uploading" && s.fraction == Some(1.0))
             );
+            // Nothing went to the auto provisioning.
+            assert!(bench.phone.did().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn installs_through_the_migration() {
+        for version in ["96.86.0.20", "96.86.0.81", "96.87.0.22"] {
+            let bench = Bench::new(crate::mock_yealink::Phone::new(version)).await;
+            assert_eq!(bench.device.model, "T54W");
+            assert_eq!(bench.device.warning, None);
+            assert_eq!(
+                bench
+                    .family
+                    .check_credentials(&bench.net, &bench.device, &Login::Default)
+                    .await,
+                CredentialCheck::Unchecked(UNCHANGED.into())
+            );
+            assert_eq!(
+                bench.family.install_notice(&bench.device),
+                Some(
+                    "On stock 96.86.0.20 and later, the installer needs no password: it starts \
+                     the installation through the phone's auto provisioning, and puts Open Desk \
+                     Phone's boot loader in front of Yealink's."
+                )
+            );
+            let odp = Arc::new(OpenDeskPhone::new("T54W", "3.5.0", false));
+            bench.phone.set_program(program(odp));
+
+            let installed = bench.install(Login::Default, Default::default()).await;
+            let did = bench.phone.did();
+            assert_eq!(installed.unwrap(), "3.5.0", "{version}");
+            assert!(
+                did.iter()
+                    .any(|d| d.starts_with("NOTIFY http://") && d.ends_with(CONFIG)),
+                "{did:#?}"
+            );
+            assert!(
+                did.iter().any(|d| d.starts_with(
+                    "ran: cp -af \"/config/openvpn\"/* \"/tmp/odp$(busybox nc 127.0.0.1 "
+                )),
+                "{did:#?}"
+            );
+            assert!(
+                did.iter().any(|d| d.starts_with("tftp -g -r ")
+                    && d.ends_with("/odp-t5x-migrate -l odp-t5x-migrate: 1500 bytes")),
+                "{did:#?}"
+            );
+            assert!(
+                did.iter()
+                    .any(|d| d.starts_with("ran: ./odp-t5x-migrate --installer http://127.0.0.1:")),
+                "{did:#?}"
+            );
+            // The command ran twice, as stock puts the name into two shell
+            // commands, and the second run found the lock.
+            assert_eq!(
+                did.iter().filter(|d| *d == "read the script").count(),
+                2,
+                "{did:#?}"
+            );
+            assert!(
+                did.iter()
+                    .any(|d| d.starts_with("GET http://") && d.contains("|sh).tar: ")),
+                "{did:#?}"
+            );
+            assert_eq!(
+                did.last().unwrap(),
+                "the lock held: the command did nothing",
+                "{did:#?}"
+            );
+            let steps = bench.steps.lock().unwrap();
+            assert!(
+                steps
+                    .iter()
+                    .any(|s| s.stage == "Installing Open Desk Phone" && s.fraction == Some(0.5)),
+                "{steps:?}"
+            );
+            assert_eq!(
+                stages(&steps),
+                [
+                    "Waiting for the phone to run the installer's command",
+                    "Sending the script",
+                    "Sending the migration program",
+                    "Checking the phone",
+                    "Backing up the boot loader",
+                    "Installing the boot loader",
+                    "Installing Open Desk Phone",
+                    "Restarting into 3.5.0",
+                ],
+                "{version}"
+            );
+            // The partition `uboot` is in the backup, in a directory of the
+            // phone's own.
+            let migrations = bench.migrations();
+            let [backup] = &migrations[..] else {
+                panic!("{migrations:?}")
+            };
+            assert_eq!(
+                std::fs::read(backup.join("mtd1-uboot.bin")).unwrap(),
+                b"uboot"
+            );
+            assert_eq!(
+                std::fs::read(backup.join("mtd1-uboot.oob")).unwrap(),
+                b"oob"
+            );
+            assert_eq!(bench.phone.restarts(), 0);
         }
     }
 
     #[tokio::test]
     async fn checks_the_password() {
-        let bench = Bench::new(Phone {
+        let bench = Bench::new(crate::mock_yealink::Phone {
             password: "s3cret&+",
-            ..Phone::new("96.86.0.5")
+            ..crate::mock_yealink::Phone::new("96.86.0.5")
         })
         .await;
         let check = |password: &str| {
@@ -706,9 +1132,9 @@ mod tests {
     #[tokio::test]
     async fn reports_a_refused_image() {
         for version in ["96.84.0.125", "96.85.0.5"] {
-            let bench = Bench::new(Phone {
+            let bench = Bench::new(crate::mock_yealink::Phone {
                 refuses: Some(-12),
-                ..Phone::new(version)
+                ..crate::mock_yealink::Phone::new(version)
             })
             .await;
             let why = bench.refusal().await;
@@ -718,36 +1144,22 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn warns_of_stock_that_cannot_start_it_and_installs_anyway() {
-        let bench = Bench::new(Phone {
-            starts_odp: false,
-            ..Phone::new("96.86.0.45")
-        })
-        .await;
-        let warning = bench.device.warning.clone().unwrap();
-        let why = bench.refusal().await;
-        assert_eq!(bench.phone.image(), image().data);
-        assert!(why.starts_with("Open Desk Phone did not start"), "{why}");
-        assert!(why.contains("stock firmware 96.86.0.45"), "{why}");
-        assert!(why.ends_with(&warning), "{why}");
-    }
-
-    /// A phone whose address changes with Open Desk Phone, and where to
-    /// search for the phone.
-    async fn moving(places: Vec<Target>) -> Bench {
-        let phone = Phone {
-            moves: true,
-            ..Phone::new("96.85.0.5")
-        };
-        Bench {
-            family: YealinkStock {
+    /// A phone on stock `version` whose address changes with Open Desk
+    /// Phone, and where to search for the phone.
+    async fn moving(places: Vec<Target>, version: &'static str) -> Bench {
+        Bench::with(
+            crate::mock_yealink::Phone {
+                moves: true,
+                ..crate::mock_yealink::Phone::new(version)
+            },
+            |family| YealinkStock {
                 silence: Duration::from_secs(4),
                 search: Duration::from_millis(500),
                 places: Some(places),
+                ..family
             },
-            ..Bench::new(phone).await
-        }
+        )
+        .await
     }
 
     #[tokio::test]
@@ -759,22 +1171,22 @@ mod tests {
         let (other, _other) = serve("80:5E:C0:00:00:01").await;
         let (phone, _phone) = serve(MAC).await;
 
-        let bench = moving(vec![other.clone(), phone.clone()]).await;
+        let bench = moving(vec![other.clone(), phone.clone()], "96.85.0.5").await;
         let installed = bench.install(Login::Default, Default::default()).await;
         assert_eq!(installed.unwrap(), "3.5.0");
         let found = format!("Open Desk Phone answers at http://{phone}");
         assert!(bench.steps.lock().unwrap().iter().any(|s| s.stage == found));
 
-        let bench = moving(vec![other]).await;
+        let bench = moving(vec![other], "96.85.0.5").await;
         let lost = bench.install(Login::Default, Default::default()).await;
         assert!(lost.unwrap_err().is::<Unconfirmed>());
-        assert_eq!(bench.phone.image(), image().data);
+        assert_eq!(bench.phone.image(), image(false).data);
         assert_eq!(bench.phone.restarts(), 0);
     }
 
     #[tokio::test]
     async fn restarts_the_phone_when_canceled() {
-        let bench = Bench::new(Phone::new("96.84.0.125")).await;
+        let mut bench = Bench::new(crate::mock_yealink::Phone::new("96.84.0.125")).await;
         let cancel = CancellationToken::new();
         let progress = {
             let cancel = cancel.clone();
@@ -784,19 +1196,164 @@ mod tests {
                 }
             })
         };
-        let bench = Bench { progress, ..bench };
+        bench.progress = progress;
         assert!(bench.install(Login::Default, cancel).await.is_err());
         assert_eq!(bench.phone.restarts(), 1);
     }
 
+    #[tokio::test]
+    async fn reports_what_became_of_the_migration() {
+        // The phone does not react: its auto provisioning is off.
+        let bench = Bench::new(crate::mock_yealink::Phone {
+            pnp: false,
+            ..crate::mock_yealink::Phone::new("96.87.0.22")
+        })
+        .await;
+        let why = bench.refusal().await;
+        assert!(
+            why.starts_with("the phone did not run the installer's command within 0 minutes"),
+            "{why}"
+        );
+        assert!(why.contains("auto_provision.pnp_enable"), "{why}");
+        assert!(bench.migrations().is_empty());
+
+        // The program stops at a step.
+        for (reports, why) in [
+            (
+                "loader fail the blocks at 0x0 do not read back at 0x0",
+                "the migration stopped at its loader step: the blocks at 0x0 do not read back at \
+                 0x0",
+            ),
+            (
+                "exited-3",
+                "the migration program exited with status 3 before it reported an outcome; its log is /tmp/odp-t5x-migrate.log on the phone",
+            ),
+            (
+                "no-program",
+                "the phone did not receive the migration program whole",
+            ),
+        ] {
+            let bench = Bench::new(crate::mock_yealink::Phone::new("96.87.0.22")).await;
+            let tell = reports.to_owned();
+            bench.phone.set_program(Arc::new(move |run: Run| {
+                let tell = tell.clone();
+                Box::pin(async move {
+                    if tell.contains(' ') {
+                        assert_eq!(run.report(&tell).await, 200);
+                    } else {
+                        run.asks(&tell).await.unwrap_err();
+                    }
+                    std::future::pending().await
+                })
+            }));
+            let got = bench.refusal().await;
+            assert_eq!(got, why);
+            assert!(bench.migrations().is_empty());
+        }
+
+        // The phone restarts into stock: the loader hands it to U-Boot.
+        let bench = Bench::new(crate::mock_yealink::Phone::new("96.87.0.22")).await;
+        bench.phone.set_program(Arc::new(|run: Run| {
+            Box::pin(async move {
+                assert_eq!(run.report("restart done").await, 200);
+                run.restart_into(None);
+                std::future::pending().await
+            })
+        }));
+        let why = bench.refusal().await;
+        assert!(
+            why.starts_with(
+                "Open Desk Phone did not start: the phone restarted into its stock firmware \
+                 96.87.0.22."
+            ),
+            "{why}"
+        );
+        // The program made no backup before the restart, so the directory
+        // goes.
+        assert!(bench.migrations().is_empty());
+    }
+
+    #[tokio::test]
+    async fn stops_the_migration_when_canceled() {
+        let bench = Bench::new(crate::mock_yealink::Phone::new("96.87.0.22")).await;
+        // While the phone has not reacted yet.
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let why = bench.install(Login::Default, cancel).await.unwrap_err();
+        assert_eq!(
+            why.to_string(),
+            "canceled while the phone starts the migration program"
+        );
+
+        // Before the program's next step.
+        let bench = Bench::new(crate::mock_yealink::Phone::new("96.87.0.22")).await;
+        let cancel = CancellationToken::new();
+        let tell = cancel.clone();
+        bench.phone.set_program(Arc::new(move |run: Run| {
+            let cancel = tell.clone();
+            Box::pin(async move {
+                assert_eq!(
+                    run.report(&running(Step::Check, "Checking the phone"))
+                        .await,
+                    200
+                );
+                cancel.cancel();
+                assert_eq!(run.report(&running(Step::Backup, "Backing up")).await, 409);
+                assert_eq!(
+                    run.report("check fail the installer stopped the migration; flash unchanged")
+                        .await,
+                    200
+                );
+            })
+        }));
+        let e = bench.install(Login::Default, cancel).await.unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "the migration stopped at its check step: the installer stopped the migration; \
+             flash unchanged"
+        );
+    }
+
+    #[tokio::test]
+    async fn takes_only_a_rom_that_carries_the_migration() {
+        let bench = Bench::new(crate::mock_yealink::Phone::new("96.87.0.22")).await;
+        let job = Install {
+            net: &bench.net,
+            device: &bench.device,
+            login: &Login::Default,
+            image: &image(false),
+            progress: bench.progress.clone(),
+            cancel: CancellationToken::new(),
+            force: false,
+        };
+        let e = bench.family.install(job).await.unwrap_err();
+        assert_eq!(
+            format!("{e:#}"),
+            "3_5_0_T5X_firmware.rom: the .rom file carries no boot loader for the partition `uboot`"
+        );
+        assert!(bench.phone.did().is_empty());
+    }
+
     #[test]
-    fn knows_the_versions_that_do_not_start_it() {
-        for version in ["96.84.0.125", "97.85.0.5", "96.86.0.5", "", "unknown"] {
-            assert_eq!(obstacle(version), None, "{version}");
+    fn knows_the_stock_that_signs() {
+        for version in [
+            "96.84.0.125",
+            "97.85.0.5",
+            "96.86.0.5",
+            "96.86.0.10",
+            "",
+            "unknown",
+        ] {
+            assert!(!signs(version), "{version}");
         }
-        for version in ["96.86.0.20", "95.86.0.81", "96.87.0.15"] {
-            assert!(obstacle(version).is_some(), "{version}");
+        for version in [
+            "96.86.0.20",
+            "96.86.0.81",
+            "96.86.1.0",
+            "96.87.0.15",
+            "96.87.0.22",
+        ] {
+            assert!(signs(version), "{version}");
         }
-        assert_ne!(obstacle("96.86.0.20"), obstacle("96.87.0.15"));
     }
 }

@@ -87,9 +87,7 @@ A VVX cannot go back to stock firmware from Open Desk Phone.  The installer keep
 
 ### Yealink T5x series
 
-Check the phone's firmware version first, and don't update the stock firmware before the installation.  Stock versions 96.86.0.20 and later bring a boot loader that does not start Open Desk Phone, and the boot loader stays after a downgrade.
-
-Download `<version>_T5X_firmware.rom`, one file for every model, from [Releases](https://github.com/jackrosenthal/opendeskphone/releases), and upload the file under **Settings** > **Upgrade** in the stock web interface.  See [T5x series installation](https://opendeskphone.org/#t5x-series-installation) for the supported stock versions.
+Download `<version>_T5X_firmware.rom`, one file for every model, from [Releases](https://github.com/jackrosenthal/opendeskphone/releases), and upload the file under **Settings** > **Upgrade** in the stock web interface on stock versions 96.84 thru 96.86.0.5.  On stock 96.86.0.20 and later, whose boot loader starts only systems that Yealink signed, the [installer](https://opendeskphone.org/#installation) installs without a password, and puts Open Desk Phone's boot loader in front of Yealink's.  See [T5x series installation](https://opendeskphone.org/#t5x-series-installation) for the details.
 
 To go back to stock firmware, upload Yealink's `.rom` file for the model on the **System** page of the phone's web interface.
 

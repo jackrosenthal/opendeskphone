@@ -7,6 +7,15 @@ license.workspace = true
 authors.workspace = true
 publish = false
 
+# The library is what `odp-t5x-install` and `odp-t5x-migrate` share.
+[lib]
+name = "odp_t5x_install"
+path = "src/lib.rs"
+
+[[bin]]
+name = "odp-t5x-install"
+path = "src/main.rs"
+
 [dependencies]
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 libc.workspace = true

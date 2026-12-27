@@ -2,9 +2,19 @@
 title: "T5x series' loader"
 ---
 
-`t5x-boot0` (`boot/t5x-boot0`) is a loader for the Yealink T5x series, for the place of stock's U-Boot in the partition `uboot`.  **No release has the loader yet.**  Open Desk Phone runs under stock's U-Boot, and no installation replaces U-Boot.  `nix build .#boot0-t5x` builds the loader and runs the host tests.
+`t5x-boot0` (`boot/t5x-boot0`) is the loader of the Yealink T5x series on stock 96.86.0.20 and later, in front of stock's U-Boot in the partition `uboot`.  That stock refuses a `.rom` that Yealink did not sign, and its U-Boot starts only systems that Yealink signed, so the installer runs `odp-t5x-migrate` on the phone, which writes the loader.  On stock 96.84 thru 96.86.0.5, Open Desk Phone runs under stock's U-Boot without the loader.  `nix build .#boot0-t5x` builds the loader and its guard, and runs the host tests.
 
-The loader starts the bank that [`userenv` selects](firmware-updates.mdx#yealink-t5x-series), Open Desk Phone's or stock's, and the other bank when the first one does not load.  When neither loads, the loader starts [recovery](#recovery).  Only recovery writes the flash.
+## The partition `uboot`
+
+The miniloader starts the first image of the partition whose hash is right.  The partition is 1 MiB in eight blocks of 128 KiB, and the loader, one block with its guard in front, goes into the first.  A whole image of stock's U-Boot has to stay in another block, as the guard starts it when Open Desk Phone does not come up: `odp-t5x-migrate` copies U-Boot to block 4 when the first block holds the only copy, as on 96.86.0.20.  On 96.87, U-Boot is at 0x0 and 0xa0000, and the second copy stays.  The migration erases whole blocks, reads each back, and writes the first block last, so that at each moment either the loader or stock's U-Boot starts the phone; when the first block does not read back, it erases the block again, and U-Boot starts the phone as before.  `crates/odp-t5x-boot/src/loader.rs` has the image's header, and `crates/odp-t5x-migrate/src/tool/uboot.rs` the writes.
+
+Yealink's `.rom` files carry a `bootloader` block, which an update of the stock firmware from its web pages writes over the partition, so the loader is gone after such an update.
+
+## Starting a bank
+
+The guard in the first block starts the loader with the SoC's watchdog armed.  Stock firmware never feeds that watchdog, so the loader leaves a bank with stock firmware to U-Boot: the guard starts the copy of stock's U-Boot, which starts the stock bank without the watchdog.  When only the bank that `userenv` does not select holds a good stock system, U-Boot would stop, so the loader restarts without the watchdog and starts that bank.
+
+The loader starts the bank that [`userenv` selects](firmware-updates.mdx#yealink-t5x-series), Open Desk Phone's or stock's, and the other bank when the first one does not load.  When neither loads, the loader starts [recovery](#recovery).  Only recovery writes the flash.  A trial of a bank is the [entry stub's](firmware-updates.mdx#t5x-trial-boot) job.
 
 ## Recovery
 

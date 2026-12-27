@@ -44,6 +44,8 @@ log = "0.4.35"
 macaddr = "1.0.1"
 odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["std"] }
 odp-edge-b-migrate = { path = "../../crates/odp-edge-b-migrate", default-features = false }
+odp-t5x-boot = { path = "../../crates/odp-t5x-boot" }
+odp-t5x-migrate = { path = "../../crates/odp-t5x-migrate", default-features = false }
 odp-vvx-migrate = { path = "../../crates/odp-vvx-migrate", default-features = false }
 opendeskphone-ota = { path = "../../crates/opendeskphone-ota" }
 opendeskphone-recovery = { path = "../../crates/opendeskphone-recovery", features = ["migrate"] }

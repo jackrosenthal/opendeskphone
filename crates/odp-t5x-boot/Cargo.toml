@@ -7,20 +7,21 @@ license.workspace = true
 authors.workspace = true
 publish = false
 
-[features]
-default = ["std"]
-# Everything but `block` and `mark`, which the boot programs use.
-std = ["image"]
-# The contents of a bank and the boards, without `std`.
-image = ["dep:odp-boot0"]
-# `flash`, which reads and writes the environment in the phone's flash.
-flash = ["std", "dep:opendeskphone-hal"]
-
 [dependencies]
 aes = "0.9"
 crc = "3.4"
 odp-boot0 = { path = "../../boot/boot0", optional = true }
 opendeskphone-hal = { path = "../opendeskphone-hal", optional = true }
+sha2 = { version = "0.11", default-features = false, optional = true }
+
+[features]
+default = ["std"]
+# Everything but `block` and `mark`, which the boot programs use.
+std = ["dep:sha2", "image"]
+# The contents of a bank and the boards, without `std`.
+image = ["dep:odp-boot0"]
+# `flash`, which reads and writes the environment in the phone's flash.
+flash = ["std", "dep:opendeskphone-hal"]
 
 [dev-dependencies]
 opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }

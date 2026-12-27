@@ -344,6 +344,19 @@ let
     // rust.armv7Env
   );
 
+  # The program that moves a Yealink T5x on stock 96.86.0.20 and later to
+  # Open Desk Phone's boot loader, run on the stock firmware by the
+  # installer.
+  t5xMigrate = twoStage (
+    {
+      pname = "odp-t5x-migrate";
+      cargoExtraArgs = "--locked -p odp-t5x-migrate";
+      dontStrip = true;
+      dontPatchELF = true;
+    }
+    // rust.armv7Env
+  );
+
   imageTool = twoStage (
     {
       pname = "opendeskphone-image";
@@ -417,9 +430,11 @@ in
   # image (`bin/boot-init`): static, ARMv7 hard-float.
   opendeskphone-recovery = recovery.package;
 
-  # `bin/odp-t5x-early` and `bin/odp-t5x-install`: static, ARMv7 hard-float.
+  # `bin/odp-t5x-early`, `bin/odp-t5x-install`, and `bin/odp-t5x-migrate`:
+  # static, ARMv7 hard-float.
   odp-t5x-early = t5xEarly.package;
   odp-t5x-install = t5xInstall.package;
+  odp-t5x-migrate = t5xMigrate.package;
 
   # Host tools.  `opendeskphone-image`: EFF, OTA, kernel image, and JFFS2.
   # `opendeskphone-apps-build`: componentizes and precompiles the WebAssembly

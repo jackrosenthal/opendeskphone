@@ -8,7 +8,7 @@ description: Install Open Desk Phone on the phones and ATAs on your network with
 - Digium D40, D45, D50, D60, D62, D65, D70, and D80
 - Poly Edge B10, B20, and B30
 - Poly VVX 101, 150, 201, 250, 300, 301, 310, 311, 350, 400, 401, 410, 411, 450, 500, and 600 on UC Software 5.9.8
-- Yealink T53, T53C, T53W, T54, T54W, T57, and T57W on a [supported stock version](/#stock-versions)
+- Yealink T53, T53C, T53W, T54, T54W, T57, and T57W
 - Grandstream HT502, HT503, GXW4004, and GXW4008
 
 ## Download
@@ -33,7 +33,7 @@ On Windows, run the `.exe` file in a terminal.
 
 The installer is not signed.  On macOS, Gatekeeper may refuse to open the file: click **Open Anyway** under **System Settings** > **Privacy & Security**, or run `xattr -d com.apple.quarantine <file>`.  On Windows, SmartScreen may warn about the file: click **More info**, then **Run anyway**.
 
-Run the installer on a computer on the devices' network, as a regular user.  A firewall on the computer must let the devices connect to the installer: the ATAs fetch the firmware over HTTP, on TCP port 8088 or another free port, and the Edge B and VVX series fetch files over TCP and UDP.
+Run the installer on a computer on the devices' network, as a regular user.  A firewall on the computer must let the devices connect to the installer: the ATAs fetch the firmware over HTTP, on TCP port 8088 or another free port, and the Edge B, VVX, and T5x series fetch files over TCP and UDP.
 
 ## Install
 
@@ -74,6 +74,12 @@ The installer installs from UC Software 5.9.8 only, and lists a phone on another
 The installer backs up the phone to the computer, in `opendeskphone-installer/backups` in the user's data directory, as for the Edge B series.  The phone then restarts into Open Desk Phone's recovery, which downloads the firmware from the installer, installs the firmware, and shows the progress on the screen.  Keep the installer running and the phone powered until the phone restarts.  When the recovery cannot reach the installer, install the package with [recovery over TFTP](recovery.md#recovery-over-tftp).
 
 To start the migration, the installer changes two settings of the phone, and puts them back unless the phone leaves its stock firmware.  After a failed migration, the phone's web interface may not come back until you unplug the phone's power and plug the power back in: the installer says so, then puts the settings back.  If an installation stops before then, run the installer again.
+
+## Yealink T5x series
+
+On stock 96.84, 96.85.0.5, and 96.86.0.5, the installer logs in with the password `admin` by default, and uploads `<version>_T5X_firmware.rom` as the phone's web interface does.  On stock 96.86.0.20 and later, Yealink's boot loader starts only systems that Yealink signed, so the installer needs no password there: it starts the installation through the phone's auto provisioning, which is on by default, and UDP port 5059 on the phone has to be open to the installer.
+
+The installer backs up Yealink's boot loader to the computer, in `opendeskphone-installer/backups` in the user's data directory, then puts Open Desk Phone's boot loader in front of Yealink's and the firmware into the phone's other bank.  The phone restarts into Open Desk Phone, and back into stock firmware when Open Desk Phone does not come up within five minutes: run the installer again in that case.
 
 ## Digium D series
 

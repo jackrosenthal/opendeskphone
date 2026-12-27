@@ -1,7 +1,8 @@
 //! What Open Desk Phone's programs on the Yealink T5 series share: the two
 //! banks that stock's U-Boot starts, the environment that selects one, the
-//! kernel image that U-Boot loads from a bank, and the models' device trees.
-//! Only the feature `flash` accesses flash.
+//! kernel image that U-Boot loads from a bank, the models' device trees, and
+//! the images of the partition `uboot`.  Only the feature `flash` accesses
+//! flash.
 //!
 //! Without the feature `std`, [`block`], [`mark`], and [`Bank`] are left, and
 //! with the feature `image` also what makes a bank.
@@ -18,6 +19,8 @@ mod board;
 mod env;
 #[cfg(feature = "flash")]
 pub mod flash;
+#[cfg(feature = "std")]
+pub mod loader;
 pub mod mark;
 #[cfg(feature = "image")]
 pub mod rootfs;

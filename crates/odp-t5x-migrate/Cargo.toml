@@ -1,0 +1,47 @@
+[package]
+name = "odp-t5x-migrate"
+description = "Open Desk Phone: moves a Yealink T5 from its stock firmware 96.86.0.20 and later to Open Desk Phone's boot loader and firmware, as root on the stock firmware"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = ["tool"]
+# `odp-t5x-migrate`, the program that runs on the phone.  The installer
+# takes the library alone.
+tool = [
+    "dep:clap",
+    "dep:libc",
+    "dep:log",
+    "dep:opendeskphone-state",
+    "dep:odp-t5x-install",
+    "dep:opendeskphone-hal",
+    "dep:ureq",
+]
+
+[[bin]]
+name = "odp-t5x-migrate"
+path = "src/tool/main.rs"
+required-features = ["tool"]
+
+[dependencies]
+hex.workspace = true
+odp-t5x-boot = { path = "../odp-t5x-boot", features = ["flash"] }
+opendeskphone-ota = { path = "../opendeskphone-ota" }
+opendeskphone-yealink-image = { path = "../opendeskphone-yealink-image" }
+sha2.workspace = true
+
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"], optional = true }
+libc = { workspace = true, optional = true }
+log = { version = "0.4", optional = true }
+odp-t5x-install = { path = "../odp-t5x-install", optional = true }
+opendeskphone-state = { path = "../opendeskphone-state", default-features = false, features = ["std"], optional = true }
+opendeskphone-hal = { path = "../opendeskphone-hal", optional = true }
+ureq = { version = "3", default-features = false, optional = true }
+
+[dev-dependencies]
+opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }
+opendeskphone-ota = { path = "../opendeskphone-ota", features = ["write"] }
+opendeskphone-update = { path = "../opendeskphone-update", features = ["testing"] }

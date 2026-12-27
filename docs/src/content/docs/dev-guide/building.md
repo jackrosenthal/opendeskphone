@@ -106,20 +106,22 @@ The root file system of the VVX 250, 301, 311, 350, 401, 411, 450, 500, and 600 
 
 ## The T5x series' image
 
-The Yealink T5x models share one image, `nix build .#rom-t5x`: a `.rom` file in Yealink's format, which stock firmware and Open Desk Phone both install.  The file holds these blocks:
+The Yealink T5x models share one image, `nix build .#rom-t5x`: a `.rom` file in Yealink's format, which stock firmware up to 96.86.0.5 and Open Desk Phone install, and the installer on stock 96.86.0.20 and later.  The file holds these blocks:
 
 | Block | Contents |
 | --- | --- |
 | `version` | `odp-t5x-install`, the program that stock firmware runs to install the file |
 | `manifest` | The models, the version, and the checksums of the blocks below |
+| `t5x-boot0.img` | The [loader](t5x-loader.md) with its guard, for the partition `uboot`, which only `odp-t5x-migrate` writes |
+| `odp-t5x-migrate` | The program that the installer runs on stock 96.86.0.20 and later |
 | `stub` | The entry stub (`boot/t5x-stub`), which runs before the kernel |
 | `kernel` | The `zImage`, with the early stage `odp-t5x-early` in the initramfs |
 | `dtb-<board>` | Each model's device tree, e.g., `dtb-t54w` |
 | `rootfs` | The root file system, with the D80's firmware binary, shell, and utilities |
 
-For the loader, see [T5x series' loader](t5x-loader.md).
+An installation from Open Desk Phone checks the loader's and the migration program's blocks against the manifest, and writes neither.  For the loader, see [T5x series' loader](t5x-loader.md).
 
-The ringtones and alarm tones are in Opus, because stock version 96.84 holds the whole file in RAM during the installation, and has room for about 32 MB.
+The ringtones and alarm tones are in Opus, because stock version 96.84 holds the whole file in RAM during the installation, and has room for about 32 MB.  The file is close to that bound.
 
 ## Cargo workspace
 
