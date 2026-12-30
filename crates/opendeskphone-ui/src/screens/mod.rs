@@ -208,6 +208,9 @@ pub(crate) trait Screen: Send {
     fn dirty(&self) -> bool {
         false
     }
+    /// The phone's state changed ([`Tag::Call`] screens only, covered or
+    /// not).
+    fn sync(&mut self, _cx: &Cx) {}
     /// The screen became the top screen.
     fn enter(&mut self, _cx: &Cx) {}
     /// Digits typed so far, for the `Ui` state (dialers).

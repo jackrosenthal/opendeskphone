@@ -560,6 +560,96 @@ fn active_call_keys() {
     assert_eq!(r.call_cmds(), vec![Command::Hangup { call: second }]);
 }
 
+const HELD: CallState = CallState::Held {
+    local: true,
+    remote: false,
+};
+
+#[test]
+fn line_key_answers_and_alternates_calls_on_one_line() {
+    let mut r = Rig::new(Model::D60);
+    let first = r.add_call(CallState::Active);
+    let second = r.add_call(CallState::Ringing);
+    let set = |r: &mut Rig, a: CallState, b: CallState, focused| {
+        r.store.update::<Calls, _>(|c| {
+            c.get_mut(first).unwrap().state = a;
+            c.get_mut(second).unwrap().state = b;
+            c.focused = Some(focused);
+        });
+        r.ui.pump();
+    };
+    r.store.update::<Keys, _>(|k| {
+        k.line_keys = vec![LineKey {
+            index: 0,
+            binding: LineKeyBinding::Account(AccountId(0)),
+            calls: vec![first, second],
+            ..Default::default()
+        }]
+    });
+    set(&mut r, CallState::Active, CallState::Ringing, first);
+    r.tap(Key::Line(1));
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Answer {
+            call: second,
+            path: None
+        }]
+    );
+    set(&mut r, HELD, CallState::Active, second);
+    r.tap(Key::Line(1));
+    assert_eq!(r.call_cmds(), vec![Command::Resume { call: first }]);
+    set(&mut r, CallState::Active, HELD, first);
+    r.tap(Key::Line(1));
+    assert_eq!(r.call_cmds(), vec![Command::Resume { call: second }]);
+}
+
+#[test]
+fn first_softkey_resumes_the_selected_held_call() {
+    let mut r = Rig::new(Model::D60);
+    let first = r.add_call(HELD);
+    let second = r.add_call(CallState::Active);
+    r.tap(Key::Down);
+    r.tap(Key::Soft(1));
+    assert_eq!(r.call_cmds(), vec![Command::Resume { call: first }]);
+    r.tap(Key::Soft(2));
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Conference {
+            a: first,
+            b: second
+        }]
+    );
+}
+
+#[test]
+fn softkeys_leave_the_users_selection_for_a_new_call() {
+    let mut r = Rig::new(Model::D60);
+    let first = r.add_call(HELD);
+    let second = r.add_call(CallState::Active);
+    r.tap(Key::Down);
+    // The first call is resumed, and then the second, by other means than
+    // this screen's keys.
+    for focused in [first, second] {
+        r.store.update::<Calls, _>(|c| c.focused = Some(focused));
+        r.ui.pump();
+    }
+    r.tap(Key::Soft(4));
+    assert_eq!(r.call_cmds(), vec![Command::Hangup { call: second }]);
+
+    r.tap(Key::Down);
+    let third = r.add_call(CallState::Ringing);
+    r.store.update::<Calls, _>(|c| c.focused = Some(second));
+    r.ui.pump();
+    r.tap(Key::Soft(1));
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Answer {
+            call: third,
+            path: None
+        }]
+    );
+}
+
 #[test]
 fn park_is_a_softkey_on_a_phone_with_a_parking_extension() {
     let mut r = Rig::new(Model::D50);

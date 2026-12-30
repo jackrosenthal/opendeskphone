@@ -786,6 +786,9 @@ impl Stack {
             (false, Some(i)) => self.truncate(cx, i),
             (false, None) => {}
         }
+        if let Some(i) = self.call_screen_pos() {
+            self.stack[i].sync(cx);
+        }
         self.sync_alarm(cx);
     }
 
@@ -938,17 +941,27 @@ impl Stack {
                 };
                 match &k.binding {
                     LineKeyBinding::Account(a) => {
-                        if let Some(call) = k.calls.first() {
-                            let c = calls.get(*call);
-                            match c.map(|c| &c.state) {
-                                Some(CallState::Ringing) => cx.post(Command::Answer {
-                                    call: *call,
+                        // Of the line's calls: one to answer, or else one to
+                        // take back, or else the one that is up.
+                        let call = k
+                            .calls
+                            .iter()
+                            .filter_map(|id| calls.get(*id))
+                            .min_by_key(|c| match c.state {
+                                CallState::Ringing => 0,
+                                CallState::Held { local: true, .. } => 1,
+                                CallState::Ended(_) => 3,
+                                _ => 2,
+                            });
+                        if let Some(call) = call {
+                            let id = call.id;
+                            match call.state {
+                                CallState::Ringing => cx.post(Command::Answer {
+                                    call: id,
                                     path: cx.off_hook.then_some(AudioPath::Handset),
                                 }),
-                                Some(CallState::Held { .. }) => {
-                                    cx.post(Command::Resume { call: *call })
-                                }
-                                _ => cx.post(Command::Focus { call: *call }),
+                                CallState::Held { .. } => cx.post(Command::Resume { call: id }),
+                                _ => cx.post(Command::Focus { call: id }),
                             }
                             self.raise_call_screen(cx);
                         } else if dial_base && !live {

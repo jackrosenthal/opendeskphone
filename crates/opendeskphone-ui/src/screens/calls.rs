@@ -1101,10 +1101,14 @@ fn party_name(call: &Call) -> String {
 
 #[derive(Default)]
 pub(crate) struct CallScreen {
-    /// The call the softkeys act on (follows the focused call until the
-    /// user moves it).  Touch: there is no such choice; the buttons act
-    /// on the call that is heard ([`CallScreen::heard`]).
+    /// The call the user chose for the softkeys to act on, until another
+    /// call rings or gets the focus.  Touch: there is no such choice; the
+    /// buttons act on the call that is heard ([`CallScreen::heard`]).
     sel: Option<CallId>,
+    /// The focused call and the ringing calls at the last
+    /// [`Screen::sync`].
+    focused: Option<CallId>,
+    ringing: Vec<CallId>,
     /// Touch: the dial pad is shown in place of the buttons, for DTMF.
     keypad: bool,
     /// Touch: the digits sent since the dial pad was shown.
@@ -1209,6 +1213,16 @@ impl Screen for CallScreen {
     fn tag(&self) -> Tag {
         Tag::Call
     }
+    fn sync(&mut self, cx: &Cx) {
+        let calls = &cx.st.calls;
+        let ringing: Vec<CallId> = calls.ringing().map(|c| c.id).collect();
+        let refocused = calls.focused != self.focused && calls.focused != self.sel;
+        if refocused || ringing.iter().any(|id| !self.ringing.contains(id)) {
+            self.sel = None;
+        }
+        self.focused = calls.focused;
+        self.ringing = ringing;
+    }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
         // Touch: the screen has its own buttons for these.
         if cx.th.keyless() {
@@ -1249,6 +1263,15 @@ impl Screen for CallScreen {
                     soft(6, tr::HOLD),
                     soft(13, tr::SPLIT),
                     soft(0, ""),
+                    soft(10, tr::END_CALL),
+                ]
+            }
+            // Resume is the first key, as for a held call alone.
+            CallState::Held { local: true, .. } if other => {
+                vec![
+                    soft(7, tr::RESUME),
+                    soft(12, tr::JOIN),
+                    soft(8, tr::TRANSFER),
                     soft(10, tr::END_CALL),
                 ]
             }
