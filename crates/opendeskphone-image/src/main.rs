@@ -46,13 +46,13 @@
 //! the Poly Edge B series:
 //!
 //! ```text
-//! opendeskphone-image edge-b kernel-image --model B10 --version 3.5.0 \
+//! opendeskphone-image edge-b kernel-image --model B10 --version 3.5.1 \
 //!     --zimage zImage --dtb dvf9918-poly-edge-b10.dtb --out kernel.uimage
-//! opendeskphone-image package --model B10 --version 3.5.0 \
+//! opendeskphone-image package --model B10 --version 3.5.1 \
 //!     --image kernel.uimage partition:kernel:slotted kernel.uimage \
 //!     --image rootfs.squashfs volume:rootfs:slotted rootfs.squashfs \
 //!     --image recovery.uimage partition:recovery recovery.uimage \
-//!     --out 3_5_0_B10_firmware.zip
+//!     --out 3_5_1_B10_firmware.zip
 //! ```
 //!
 //! The Polycom VVX series' package is the same, with `vvx kernel-image`
@@ -60,7 +60,7 @@
 //!
 //! ```text
 //! opendeskphone-image vvx boot-image odp-vvx-boot0.elf --out vvx-boot0.img
-//! opendeskphone-image vvx kernel-image --model VVX400 --version 3.5.0 \
+//! opendeskphone-image vvx kernel-image --model VVX400 --version 3.5.1 \
 //!     --zimage zImage --dtb bcm11186-poly-vvx400.dtb --out kernel.uimage
 //! ```
 //!
@@ -90,9 +90,9 @@
 //! `t5x rom` builds the Open Desk Phone `.rom` for these phones:
 //!
 //! ```text
-//! opendeskphone-image t5x rom --version 3.5.0 --tool odp-t5x-install \
+//! opendeskphone-image t5x rom --version 3.5.1 --tool odp-t5x-install \
 //!     --stub t5x-stub.bin --zimage zImage --dtb t54w=rk3308-yealink-t54w.dtb \
-//!     --rootfs rootfs.squashfs --out 3_5_0_T5X_firmware.rom
+//!     --rootfs rootfs.squashfs --out 3_5_1_T5X_firmware.rom
 //! ```
 //!
 //! `yealink info` and `yealink unpack` check a file, the stock one included;

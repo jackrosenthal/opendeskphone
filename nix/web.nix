@@ -28,7 +28,7 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "opendeskphone-web-frontend${lib.optionalString compact "-compact"}";
-  version = "3.5.0";
+  version = "3.5.1";
   inherit src;
   sourceRoot = "source/web";
   nativeBuildInputs = [

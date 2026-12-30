@@ -934,14 +934,14 @@ dependencies = [
 
 [[package]]
 name = "dpma-bytes"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "bstr",
 ]
 
 [[package]]
 name = "dpma-proto"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -986,7 +986,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "eff"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "aes",
  "md-5",
@@ -2335,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "odp-boot-slots"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "crc",
  "odp-boot0",
@@ -2344,14 +2344,14 @@ dependencies = [
 
 [[package]]
 name = "odp-boot0"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "crc",
 ]
 
 [[package]]
 name = "odp-edge-b-boot"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "crc",
  "odp-boot-slots",
@@ -2361,7 +2361,7 @@ dependencies = [
 
 [[package]]
 name = "odp-edge-b-migrate"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "crc",
  "hex",
@@ -2370,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "odp-smol-image"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "crc",
  "embedded-storage",
@@ -2380,7 +2380,7 @@ dependencies = [
 
 [[package]]
 name = "odp-t5x-boot"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "aes",
  "crc",
@@ -2391,7 +2391,7 @@ dependencies = [
 
 [[package]]
 name = "odp-t5x-migrate"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "hex",
  "odp-t5x-boot",
@@ -2402,7 +2402,7 @@ dependencies = [
 
 [[package]]
 name = "odp-vvx-boot"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "object 0.41.1",
  "odp-boot-slots",
@@ -2410,7 +2410,7 @@ dependencies = [
 
 [[package]]
 name = "odp-vvx-migrate"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "hex",
  "object 0.41.1",
@@ -2441,7 +2441,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "opendeskphone-config"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "buffa",
  "buffa-codegen",
@@ -2460,11 +2460,11 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-ctrl"
-version = "3.5.0"
+version = "3.5.1"
 
 [[package]]
 name = "opendeskphone-espwifi"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "cobs",
  "crc",
@@ -2472,7 +2472,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-hal"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "libc",
  "log",
@@ -2485,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-ht5xx-image"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "crc",
  "dpma-proto",
@@ -2497,7 +2497,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-installer"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2558,7 +2558,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-logs"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "buffa",
  "buffa-codegen",
@@ -2572,7 +2572,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-ota"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "buffa",
  "buffa-codegen",
@@ -2586,11 +2586,11 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-prompts"
-version = "3.5.0"
+version = "3.5.1"
 
 [[package]]
 name = "opendeskphone-recovery"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "bzip2-rs",
  "eff",
@@ -2603,7 +2603,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-sip-core"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -2611,7 +2611,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-state"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "critical-section",
  "embassy-time",
@@ -2623,14 +2623,14 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-tones"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "opendeskphone-prompts",
 ]
 
 [[package]]
 name = "opendeskphone-web-auth"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "embassy-futures",
  "hmac",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-web-services"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "buffa",
  "buffa-codegen",
@@ -2657,7 +2657,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-yealink-image"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "aes",
  "crc",
