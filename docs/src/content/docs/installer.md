@@ -91,7 +91,7 @@ The table warns about a phone that a PBX provisions through DPMA.  The phone ins
 
 - Stock firmware installs firmware only once the ATA's WAN port has an address.
 - By default, stock firmware runs the ATA as a router, with web access from the WAN port off.  The installer lists such an ATA, found only by the ATA's MAC address, with the steps to turn web access on.
-- Open Desk Phone takes the ATA's device MAC address, and stock firmware takes the next one for the WAN port, so DHCP may give the ATA a new address.  The installer finds the ATA by the MAC address.
+- Open Desk Phone takes the MAC address of the WAN port, one above the device MAC address on the stock status page.  Versions before 3.5.1 take the device MAC address, so after an update from one of them, DHCP may give the ATA a new address, and `mac` in the DPMA server's configuration needs the new MAC address.  The installer finds the ATA by either MAC address.
 
 ## Options
 

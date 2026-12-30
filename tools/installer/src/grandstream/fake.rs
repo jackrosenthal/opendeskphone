@@ -181,7 +181,10 @@ fn odp(state: &Mutex<State>, req: &Request<Incoming>) -> Response<Body> {
     let session = pb::Session {
         model: pb::Model::MODEL_HT502.into(),
         version: s.odp_version.clone(),
-        hostname: opendeskphone_state::hostname("HT502", s.options.mac.unwrap_or(MAC)),
+        hostname: opendeskphone_state::hostname(
+            "HT502",
+            neighbors::offset(Mac::from(s.options.mac.unwrap_or(MAC)), 1).into_array(),
+        ),
         ..Default::default()
     };
     let reply = pb::GetSessionResponse {

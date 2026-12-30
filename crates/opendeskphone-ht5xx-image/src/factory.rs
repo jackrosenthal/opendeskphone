@@ -6,7 +6,7 @@
 //! 0   length      u32, bytes covered by the checksum
 //! 4   checksum    makes the sum of the `length` bytes, read as big-endian
 //!                 16-bit words, 0
-//! 6   mac[6]      bytes in wire order
+//! 6   mac[6]      the LAN port's, bytes in wire order; see [`wan_mac`]
 //! 12  hw_model    the model key, on records without a part number
 //! 14  RevID[4][2]
 //! 30  struct_ver  0xAA55, 0xBBCC, 0xAC5B, or 0xBAC5: a part number follows
@@ -90,6 +90,15 @@ pub fn factory_record(sector: &[u8]) -> Result<Factory, FactoryError> {
     })
 }
 
+/// The WAN port's MAC address under stock firmware, the one after the
+/// factory record's.
+pub fn wan_mac(factory: [u8; 6]) -> [u8; 6] {
+    let mut n = [0; 8];
+    n[2..].copy_from_slice(&factory);
+    let n = u64::from_be_bytes(n) + 1;
+    n.to_be_bytes()[2..].try_into().unwrap()
+}
+
 /// The board's model key: the factory record's, or, when the record does
 /// not check out, the key in `core_trailer`, the last 32 bytes of the core
 /// partition, where the stock installer and odp-smol write the plaintext
@@ -162,6 +171,14 @@ mod tests {
         assert_eq!(f.part_number(), "96612004A2");
         let f = factory_record(&record(Some(b"96600010A2"))).unwrap();
         assert_eq!(f.key, 0, "no model's part number");
+    }
+
+    #[test]
+    fn wan_mac_carries() {
+        assert_eq!(
+            wan_mac([0, 0x0b, 0x82, 0, 0, 0xff]),
+            [0, 0x0b, 0x82, 0, 1, 0]
+        );
     }
 
     #[test]

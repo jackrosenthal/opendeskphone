@@ -308,16 +308,16 @@ fn gs_model(name: &str) -> Option<&'static gs::Model> {
     gs::Model::from_name(&name)
 }
 
-/// The MACs Open Desk Phone's hostname may name: the device MAC that the
-/// status page labels, or else each MAC known and the one before, since
-/// the WAN port uses the device MAC plus one.
+/// The MACs Open Desk Phone's hostname may name: the WAN port's, which is
+/// the device MAC plus one, or, before version 3.5.1, the device MAC.  When
+/// the status page does not label the device MAC, a MAC known may be either.
 fn odp_macs(status: &Status, arp: Option<Mac>) -> Vec<Mac> {
     if let Some(m) = status.device_mac {
-        return vec![m];
+        return vec![neighbors::offset(m, 1), m];
     }
     let mut out = Vec::new();
     for m in status.macs.iter().copied().chain(arp) {
-        for c in [neighbors::offset(m, -1), m] {
+        for c in [m, neighbors::offset(m, 1), neighbors::offset(m, -1)] {
             if !out.contains(&c) {
                 out.push(c);
             }
@@ -1180,12 +1180,15 @@ mod tests {
                 uptime: Some(Duration::from_secs(180)),
             }
         );
-        assert_eq!(odp_macs(&s, Some(wan)), vec![lan]);
+        assert_eq!(odp_macs(&s, Some(wan)), vec![wan, lan]);
 
         let bridge = parse_status(&status_page("00:0B:82:00:00:02", "10:14:39 up  1:05"));
         assert_eq!(bridge.device_mac, None);
         assert_eq!(bridge.uptime, Some(Duration::from_secs(3900)));
-        assert_eq!(odp_macs(&bridge, Some(wan)), vec![lan, wan]);
+        assert_eq!(
+            odp_macs(&bridge, Some(wan)),
+            vec![wan, neighbors::offset(wan, 1), lan]
+        );
     }
 
     #[test]

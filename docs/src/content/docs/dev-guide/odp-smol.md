@@ -61,7 +61,7 @@ The stock firmware installs `ht502fw.bin` from an HTTP server:
 3. Set **Upgrade Via** to HTTP and **Firmware Server Path** to the server and directory, for example `192.0.2.10:8088/odp`.  Clear the firmware file prefix and postfix, and select **Always Check for New Firmware at Boot up**.
 4. Select **Update**, then **Reboot**.
 
-The board fetches `ht502fw.bin` as it boots, installs the bundle, and about two minutes later boots the application.  The application uses the device MAC address, so DHCP may give the board a new address; the console prints that address.  The web interface is at `https://<address>/`, with a self-signed certificate that the browser asks to accept, and its default password is `789`.
+The board fetches `ht502fw.bin` as it boots, installs the bundle, and about two minutes later boots the application.  The application uses the MAC address that stock uses on the WAN jack, on both jacks.  The console prints the board's IP address.  The web interface is at `https://<address>/`, with a self-signed certificate that the browser asks to accept, and its default password is `789`.
 
 When stock instead requests `ht502corea.bin` and the other single partition files, stock rejected the bundle.
 

@@ -242,12 +242,14 @@ pub struct Started {
     pub last_reboot_reason: String,
 }
 
-/// The MAC address of the factory record; the record's raw bytes 6-11
-/// when the record does not check out.
-fn factory_mac() -> [u8; 6] {
+/// The MAC address stock uses on the network, from the factory record, or
+/// from the record's raw bytes 6-11 when the record does not check out.
+fn stock_mac() -> [u8; 6] {
     let mut sector = vec![0; factory::SIZE as usize];
     let _ = flash::factory().read(0, &mut sector);
-    factory::factory_record(&sector).map_or_else(|_| sector[6..12].try_into().unwrap(), |f| f.mac)
+    let mac = factory::factory_record(&sector)
+        .map_or_else(|_| sector[6..12].try_into().unwrap(), |f| f.mac);
+    factory::wan_mac(mac)
 }
 
 /// Brings up everything [`start_recovery`] does, then the VINETIC.
@@ -316,7 +318,7 @@ async fn start_base(
     let config = store.config();
     let mut state: State = nvram.state().unwrap_or_default();
 
-    let mac = odp_smol_app::mac_override(&config.config).unwrap_or_else(factory_mac);
+    let mac = odp_smol_app::mac_override(&config.config).unwrap_or_else(stock_mac);
     log::info!("boot: {boot:?}, mac {}", Mac(mac));
 
     let mut saved = [0; 64];
