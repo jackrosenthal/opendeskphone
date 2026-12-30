@@ -17,6 +17,7 @@ tool = [
     "dep:log",
     "dep:opendeskphone-state",
     "dep:odp-t5x-install",
+    "odp-t5x-boot/flash",
     "dep:opendeskphone-hal",
     "dep:ureq",
 ]
@@ -28,7 +29,7 @@ required-features = ["tool"]
 
 [dependencies]
 hex.workspace = true
-odp-t5x-boot = { path = "../odp-t5x-boot", features = ["flash"] }
+odp-t5x-boot = { path = "../odp-t5x-boot" }
 opendeskphone-ota = { path = "../opendeskphone-ota" }
 opendeskphone-yealink-image = { path = "../opendeskphone-yealink-image" }
 sha2.workspace = true
